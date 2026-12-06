@@ -12,8 +12,8 @@
 	"scripts": {
 		"release": "TYPE=$(node ../../bump.mjs) && commit-and-tag-version .versionrc.cjs -t terra-draw-google-maps-adapter@ --release-as $TYPE",
 		"release:dryrun": "TYPE=$(node ../../bump.mjs) && commit-and-tag-version .versionrc.cjs -t terra-draw-google-maps-adapter@ --dry-run --release-as $TYPE",
-		"build": "microbundle",
-		"watch": "microbundle --watch --format modern",
+		"build": "rolldown -c ../../rolldown.config.mjs",
+		"watch": "rolldown -c ../../rolldown.config.mjs --watch --environment TERRA_DRAW_WATCH",
 		"unused": "knip",
 		"test": "jest --config jest.config.ts",
 		"test:coverage": "jest --config jest.config.ts --coverage",

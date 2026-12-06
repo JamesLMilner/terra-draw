@@ -276,7 +276,6 @@ export class GeoJSONStore<
 
 		if (this._onChange && ids.size > 0) {
 			this._onChange(
-				// NOTE: We use Array.from to convert Set to Array because microbundle cannot handle spreading Sets
 				Array.from(ids),
 				"update",
 				context
@@ -314,7 +313,6 @@ export class GeoJSONStore<
 
 		if (this._onChange && ids.size > 0) {
 			this._onChange(
-				// NOTE: We use Array.from to convert Set to Array because microbundle cannot handle spreading Sets
 				Array.from(ids),
 				"update",
 				context

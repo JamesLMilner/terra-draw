@@ -9,5 +9,11 @@
 		"allowJs": true,
 		"moduleResolution": "node",
 		"allowSyntheticDefaultImports": true
-	}
+	},
+	"exclude": [
+		"packages/*/src/**/*.spec.ts",
+		"packages/*/src/**/*.benchmark.ts",
+		"packages/*/src/test",
+		"packages/*/src/benchmark"
+	]
 }

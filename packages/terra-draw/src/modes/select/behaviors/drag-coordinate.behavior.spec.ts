@@ -11,11 +11,11 @@ import { MidPointBehavior } from "./midpoint.behavior";
 import { SelectionPointBehavior } from "./selection-point.behavior";
 import { MockCursorEvent } from "../../../test/mock-cursor-event";
 import { CoordinatePointBehavior } from "./coordinate-point.behavior";
-import { CoordinateSnappingBehavior } from "../../coordinate-snapping.behavior";
-import { ClickBoundingBoxBehavior } from "../../click-bounding-box.behavior";
-import { LineSnappingBehavior } from "../../line-snapping.behavior";
 import { MutateFeatureBehavior } from "../../mutate-feature.behavior";
 import { ReadFeatureBehavior } from "../../read-feature.behavior";
+import { SnappingBehavior } from "../../snapping.behavior";
+import { NearestPointerTargetBehavior } from "../../nearest-pointer-target.behavior";
+import { ClickBoundingBoxBehavior } from "../../click-bounding-box.behavior";
 
 describe("DragCoordinateBehavior", () => {
 	const createLineString = (
@@ -66,17 +66,6 @@ describe("DragCoordinateBehavior", () => {
 				readFeatureBehavior,
 				new PixelDistanceBehavior(config),
 			);
-			const coordinateBehavior = new CoordinateSnappingBehavior(
-				config,
-				pixelDistanceBehavior,
-				new ClickBoundingBoxBehavior(config),
-			);
-
-			const lineSnappingBehavior = new LineSnappingBehavior(
-				config,
-				pixelDistanceBehavior,
-				new ClickBoundingBoxBehavior(config),
-			);
 
 			new DragCoordinateBehavior(
 				config,
@@ -84,8 +73,16 @@ describe("DragCoordinateBehavior", () => {
 				selectionPointBehavior,
 				midpointBehavior,
 				coordinatePointBehavior,
-				coordinateBehavior,
-				lineSnappingBehavior,
+				new SnappingBehavior(
+					config,
+					{ allowLineSnapping: true },
+					mutateFeatureBehavior,
+					new NearestPointerTargetBehavior(
+						config,
+						pixelDistanceBehavior,
+						new ClickBoundingBoxBehavior(config),
+					),
+				),
 				readFeatureBehavior,
 				mutateFeatureBehavior,
 			);
@@ -122,17 +119,6 @@ describe("DragCoordinateBehavior", () => {
 				readFeatureBehavior,
 				new PixelDistanceBehavior(config),
 			);
-			const coordinateBehavior = new CoordinateSnappingBehavior(
-				config,
-				pixelDistanceBehavior,
-				new ClickBoundingBoxBehavior(config),
-			);
-
-			const lineSnappingBehavior = new LineSnappingBehavior(
-				config,
-				pixelDistanceBehavior,
-				new ClickBoundingBoxBehavior(config),
-			);
 
 			dragCoordinateBehavior = new DragCoordinateBehavior(
 				config,
@@ -140,8 +126,16 @@ describe("DragCoordinateBehavior", () => {
 				selectionPointBehavior,
 				midpointBehavior,
 				coordinatePointBehavior,
-				coordinateBehavior,
-				lineSnappingBehavior,
+				new SnappingBehavior(
+					config,
+					{ allowLineSnapping: true },
+					mutateFeatureBehavior,
+					new NearestPointerTargetBehavior(
+						config,
+						pixelDistanceBehavior,
+						new ClickBoundingBoxBehavior(config),
+					),
+				),
 				readFeatureBehavior,
 				mutateFeatureBehavior,
 			);

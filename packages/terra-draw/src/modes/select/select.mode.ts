@@ -44,10 +44,10 @@ import {
 	ResizeOptions,
 } from "./behaviors/drag-coordinate-resize.behavior";
 import { CoordinatePointBehavior } from "./behaviors/coordinate-point.behavior";
-import { CoordinateSnappingBehavior } from "../coordinate-snapping.behavior";
-import { LineSnappingBehavior } from "../line-snapping.behavior";
 import { MutateFeatureBehavior, Mutations } from "../mutate-feature.behavior";
 import { ReadFeatureBehavior } from "../read-feature.behavior";
+import { SnappingBehavior } from "../snapping.behavior";
+import { NearestPointerTargetBehavior } from "../nearest-pointer-target.behavior";
 import {
 	isBoolean,
 	isFiniteNonNegativeNumber,
@@ -192,7 +192,6 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 	// Behaviors
 	private selectionPoints!: SelectionPointBehavior;
 	private midPoints!: MidPointBehavior;
-	private coordinateSnap!: CoordinateSnappingBehavior;
 	private featuresAtMouseEvent!: FeatureAtPointerEventBehavior;
 	private pixelDistance!: PixelDistanceBehavior;
 	private clickBoundingBox!: ClickBoundingBoxBehavior;
@@ -202,7 +201,6 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 	private scaleFeature!: ScaleFeatureBehavior;
 	private dragCoordinateResizeFeature!: DragCoordinateResizeBehavior;
 	private coordinatePoints!: CoordinatePointBehavior;
-	private lineSnap!: LineSnappingBehavior;
 	private mutateFeature!: MutateFeatureBehavior;
 	private readFeature!: ReadFeatureBehavior;
 
@@ -325,16 +323,6 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 			this.readFeature,
 			this.pixelDistance,
 		);
-		this.coordinateSnap = new CoordinateSnappingBehavior(
-			config,
-			this.pixelDistance,
-			this.clickBoundingBox,
-		);
-		this.lineSnap = new LineSnappingBehavior(
-			config,
-			this.pixelDistance,
-			this.clickBoundingBox,
-		);
 		this.rotateFeature = new RotateFeatureBehavior(
 			config,
 			this.selectionPoints,
@@ -353,14 +341,23 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 			this.readFeature,
 			this.mutateFeature,
 		);
+		const nearestTarget = new NearestPointerTargetBehavior(
+			config,
+			this.pixelDistance,
+			this.clickBoundingBox,
+		);
 		this.dragCoordinate = new DragCoordinateBehavior(
 			config,
 			this.pixelDistance,
 			this.selectionPoints,
 			this.midPoints,
 			this.coordinatePoints,
-			this.coordinateSnap,
-			this.lineSnap,
+			new SnappingBehavior(
+				config,
+				{ allowLineSnapping: true },
+				this.mutateFeature,
+				nearestTarget,
+			),
 			this.readFeature,
 			this.mutateFeature,
 		);

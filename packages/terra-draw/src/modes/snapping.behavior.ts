@@ -26,7 +26,7 @@ export class SnappingBehavior extends TerraDrawModeBehavior {
 	private readonly lineSnapping: LineSnappingBehavior;
 	private readonly featureSnapping: FeatureSnappingBehavior;
 	private readonly degreeSnapping: DegreeSnappingBehavior;
-	private guidancePointId?: FeatureId;
+	private snappingPointId?: FeatureId;
 
 	constructor(
 		config: BehaviorConfig,
@@ -131,7 +131,7 @@ export class SnappingBehavior extends TerraDrawModeBehavior {
 	}
 
 	public get hasGuidancePoint() {
-		return this.guidancePointId !== undefined;
+		return this.snappingPointId !== undefined;
 	}
 
 	public updateGuidancePoint(
@@ -141,14 +141,14 @@ export class SnappingBehavior extends TerraDrawModeBehavior {
 		if (!show || !coordinate) {
 			this.clearGuidancePoint();
 		} else if (
-			this.guidancePointId !== undefined &&
-			this.store.has(this.guidancePointId)
+			this.snappingPointId !== undefined &&
+			this.store.has(this.snappingPointId)
 		) {
 			this.mutateFeature.updateGuidancePoints([
-				{ featureId: this.guidancePointId, coordinate },
+				{ featureId: this.snappingPointId, coordinate },
 			]);
 		} else {
-			this.guidancePointId = this.mutateFeature.createGuidancePoint({
+			this.snappingPointId = this.mutateFeature.createGuidancePoint({
 				coordinate,
 				type: COMMON_PROPERTIES.SNAPPING_POINT,
 			});
@@ -156,8 +156,8 @@ export class SnappingBehavior extends TerraDrawModeBehavior {
 	}
 
 	public clearGuidancePoint() {
-		const id = this.guidancePointId;
-		this.guidancePointId = undefined;
+		const id = this.snappingPointId;
+		this.snappingPointId = undefined;
 		this.mutateFeature.deleteFeatureIfPresent(id);
 	}
 }

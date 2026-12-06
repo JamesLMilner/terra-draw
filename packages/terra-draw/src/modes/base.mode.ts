@@ -16,6 +16,7 @@ import {
 	NumericStyling,
 	UrlStyling,
 	DashArrayStyling,
+	MarkerAnchorStyling,
 } from "../common";
 import {
 	FeatureId,
@@ -39,6 +40,7 @@ export type CustomStyling = Record<
 	| NumericStyling
 	| UrlStyling
 	| DashArrayStyling
+	| MarkerAnchorStyling
 >;
 
 export enum ModeTypes {
@@ -374,6 +376,14 @@ export abstract class TerraDrawBaseDrawMode<Styling extends CustomStyling> {
 		defaultValue: string,
 		feature: GeoJSONStoreFeatures,
 	): string {
+		return this.getStylingValue(value, defaultValue, feature);
+	}
+
+	protected getMarkerAnchorStylingValue(
+		value: MarkerAnchorStyling | undefined,
+		defaultValue: NonNullable<TerraDrawAdapterStyling["markerAnchor"]>,
+		feature: GeoJSONStoreFeatures,
+	): NonNullable<TerraDrawAdapterStyling["markerAnchor"]> {
 		return this.getStylingValue(value, defaultValue, feature);
 	}
 

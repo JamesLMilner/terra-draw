@@ -2,6 +2,52 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.40.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.39.0...terra-draw@1.40.0) (2026-11-15)
+
+
+### feat
+
+* **terra-draw:** add support for snapping in TerraDrawSectorMode (#985) ([](https://github.com/JamesLMilner/terra-draw/commit/ddd8278384fb949d56db8cd7e44e26bacbdf6286)), closes [#985](https://github.com/JamesLMilner/terra-draw/issues/985)
+
+
+### chore
+
+* **terra-draw:** bump playwright, storybook, knip packages (#986) ([](https://github.com/JamesLMilner/terra-draw/commit/91d62007bd6b6b827e204c70869854a49d8b278f)), closes [#986](https://github.com/JamesLMilner/terra-draw/issues/986)
+
+## [1.39.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.38.0...terra-draw@1.39.0) (2026-10-28)
+
+
+### feat
+
+* **terra-draw:** allow circle mode to specify snapping options (#978) ([](https://github.com/JamesLMilner/terra-draw/commit/7e50c76119f5a1cc90c845d7fc075c1d02e573f4)), closes [#978](https://github.com/JamesLMilner/terra-draw/issues/978)
+* **terra-draw:** support snapping for ellipsis mode (#979) ([](https://github.com/JamesLMilner/terra-draw/commit/9691cd29a42c7568751b283b82121154e5e4c830)), closes [#979](https://github.com/JamesLMilner/terra-draw/issues/979)
+
+## [1.38.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.37.0...terra-draw@1.38.0) (2026-10-18)
+
+
+### fix
+
+* **terra-draw:** make marker anchor stylable in select mode (#976) ([](https://github.com/JamesLMilner/terra-draw/commit/75d7cd1c491f8aa3b722fdc0bc7f34b1f709aa93)), closes [#976](https://github.com/JamesLMilner/terra-draw/issues/976)
+
+
+### feat
+
+* **terra-draw:** add guidance snapping point for point and marker modes, support hiding it (#974) ([](https://github.com/JamesLMilner/terra-draw/commit/f274ecd0315b4f108392ab75211778571e576469)), closes [#974](https://github.com/JamesLMilner/terra-draw/issues/974)
+
+## [1.37.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.36.0...terra-draw@1.37.0) (2026-10-06)
+
+
+### feat
+
+* **terra-draw:** support markerAnchor style property (#965) ([](https://github.com/JamesLMilner/terra-draw/commit/240fbbcaa9dc02a0c500bb0e363e44d2ba4ff6cc)), closes [#965](https://github.com/JamesLMilner/terra-draw/issues/965)
+
+## [1.36.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.35.0...terra-draw@1.36.0) (2026-10-03)
+
+
+### feat
+
+* **terra-draw:** support snapping in point and marker modes (#964) ([](https://github.com/JamesLMilner/terra-draw/commit/4e653ef271eb07c03dffd889ea8ff123dac035b4)), closes [#964](https://github.com/JamesLMilner/terra-draw/issues/964)
+
 ## [1.35.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.34.0...terra-draw@1.35.0) (2026-09-20)
 
 

@@ -119,7 +119,7 @@ export class SnappingBehavior extends TerraDrawModeBehavior {
 		event: TerraDrawMouseEvent,
 		filter: (feature: Feature) => boolean,
 	) {
-		const vertex = this.nearestTarget.findVertexAtPointer(event, filter);
+		const vertex = this.nearestTarget.findCoordinateAtPointer(event, filter);
 		if (vertex.coordinate) {
 			return { ...vertex, type: "coordinate" as const };
 		}

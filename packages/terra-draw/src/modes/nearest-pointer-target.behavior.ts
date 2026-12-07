@@ -19,7 +19,7 @@ export class NearestPointerTargetBehavior extends TerraDrawModeBehavior {
 		super(config);
 	}
 
-	public findVertexAtPointer(
+	public findCoordinateAtPointer(
 		event: TerraDrawMouseEvent,
 		filter?: (feature: Feature) => boolean,
 	): Snappable {

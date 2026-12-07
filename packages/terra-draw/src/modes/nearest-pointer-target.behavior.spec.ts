@@ -31,19 +31,19 @@ describe("NearestPointerTargetBehavior", () => {
 			);
 		});
 
-		describe("findVertexAtPointer", () => {
-			it("returns no vertex if none is near the pointer", () => {
-				const hit = nearestTarget.findVertexAtPointer(
+		describe("findCoordinateAtPointer", () => {
+			it("returns no coordinate if none is near the pointer", () => {
+				const hit = nearestTarget.findCoordinateAtPointer(
 					MockCursorEvent({ lng: 0, lat: 0 }),
 				);
 
 				expect(hit.coordinate).toBeUndefined();
 			});
 
-			it("returns the feature and index of a polygon vertex", () => {
+			it("returns the feature and index of a polygon coordinate", () => {
 				const id = createStorePolygon(config);
 
-				const hit = nearestTarget.findVertexAtPointer(
+				const hit = nearestTarget.findCoordinateAtPointer(
 					MockCursorEvent({ lng: 0, lat: 0 }),
 				);
 
@@ -67,7 +67,7 @@ describe("NearestPointerTargetBehavior", () => {
 					},
 				]);
 
-				const hit = nearestTarget.findVertexAtPointer(
+				const hit = nearestTarget.findCoordinateAtPointer(
 					MockCursorEvent({ lng: 10, lat: 10 }),
 				);
 

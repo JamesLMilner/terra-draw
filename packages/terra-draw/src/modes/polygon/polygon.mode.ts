@@ -594,7 +594,7 @@ export class TerraDrawPolygonMode extends TerraDrawBaseDrawMode<PolygonStyling> 
 		}
 
 		const { featureId, featureCoordinateIndex: coordinateIndex } =
-			this.nearestTarget.findVertexAtPointer(event, (feature) =>
+			this.nearestTarget.findCoordinateAtPointer(event, (feature) =>
 				this.polygonFilter(feature),
 			);
 

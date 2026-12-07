@@ -742,7 +742,7 @@ export class TerraDrawLineStringMode extends TerraDrawBaseDrawMode<LineStringSty
 		}
 
 		const { featureId, featureCoordinateIndex: coordinateIndex } =
-			this.nearestTarget.findVertexAtPointer(event, (feature) =>
+			this.nearestTarget.findCoordinateAtPointer(event, (feature) =>
 				this.lineStringFilter(feature),
 			);
 

@@ -9,6 +9,6 @@ export class CoordinateSnappingBehavior {
 		event: TerraDrawMouseEvent,
 		filter?: (feature: Feature) => boolean,
 	): Snappable {
-		return this.nearestTarget.findVertexAtPointer(event, filter);
+		return this.nearestTarget.findCoordinateAtPointer(event, filter);
 	}
 }

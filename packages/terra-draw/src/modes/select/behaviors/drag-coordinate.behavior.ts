@@ -8,34 +8,25 @@ import { SelectionPointBehavior } from "./selection-point.behavior";
 import { selfIntersects } from "../../../geometry/boolean/self-intersects";
 import { FeatureId, GeoJSONStoreFeatures } from "../../../store/store";
 import { CoordinatePointBehavior } from "./coordinate-point.behavior";
-import { CoordinateSnappingBehavior } from "../../coordinate-snapping.behavior";
-import { LineSnappingBehavior } from "../../line-snapping.behavior";
-import { FeatureSnappingBehavior } from "../../feature-snapping.behavior";
 import { ReadFeatureBehavior } from "../../read-feature.behavior";
+import { SnappingBehavior } from "../../snapping.behavior";
 import {
 	MutateFeatureBehavior,
 	Mutations,
 } from "../../mutate-feature.behavior";
 
 export class DragCoordinateBehavior extends TerraDrawModeBehavior {
-	private readonly featureSnapping: FeatureSnappingBehavior;
-
 	constructor(
 		readonly config: BehaviorConfig,
 		private readonly pixelDistance: PixelDistanceBehavior,
 		private readonly selectionPoints: SelectionPointBehavior,
 		private readonly midPoints: MidPointBehavior,
 		private readonly coordinatePoints: CoordinatePointBehavior,
-		private readonly coordinateSnapping: CoordinateSnappingBehavior,
-		private readonly lineSnapping: LineSnappingBehavior,
+		private readonly snappingBehavior: SnappingBehavior,
 		private readonly readFeature: ReadFeatureBehavior,
 		private readonly mutateFeature: MutateFeatureBehavior,
 	) {
 		super(config);
-		this.featureSnapping = new FeatureSnappingBehavior(
-			this.coordinateSnapping,
-			this.lineSnapping,
-		);
 	}
 
 	private draggedCoordinate: { id: null | FeatureId; index: number } = {
@@ -112,82 +103,6 @@ export class DragCoordinateBehavior extends TerraDrawModeBehavior {
 		return closestCoordinate.index;
 	}
 
-	private snapCoordinate(
-		event: TerraDrawMouseEvent,
-		snapping: Snapping,
-		draggedFeature: GeoJSONStoreFeatures,
-	): Position {
-		let snappedCoordinate: Position = [event.lng, event.lat];
-
-		// This is a uniform filter we can use across all snapping behaviors
-		const filter = (feature: Feature) => {
-			return Boolean(
-				feature.properties &&
-				feature.properties.mode === draggedFeature.properties.mode &&
-				feature.id !== this.draggedCoordinate.id,
-			);
-		};
-
-		if (snapping?.toLine) {
-			let snapped: Position | undefined;
-
-			snapped = this.lineSnapping.getSnappable(event, filter).coordinate;
-
-			if (snapped) {
-				snappedCoordinate = snapped;
-			}
-		}
-
-		if (snapping.toCoordinate) {
-			let snapped: Position | undefined = undefined;
-
-			snapped = this.coordinateSnapping.getSnappable(event, filter).coordinate;
-
-			if (snapped) {
-				snappedCoordinate = snapped;
-			}
-		}
-
-		if (snapping?.toFeature) {
-			const snappable = this.featureSnapping.getSnappable(
-				event,
-				draggedFeature.id as FeatureId,
-				snapping.toFeature.filter,
-				{
-					toLine: snapping.toFeature.toLine,
-					toCoordinate: snapping.toFeature.toCoordinate,
-				},
-			);
-
-			if (snappable.coordinate) {
-				snappedCoordinate = snappable.coordinate;
-			}
-		}
-
-		if (snapping?.toCustom) {
-			let snapped: Position | undefined = undefined;
-
-			snapped = snapping.toCustom(event, {
-				currentCoordinate: this.draggedCoordinate.index,
-				currentId: draggedFeature.id,
-				getCurrentGeometrySnapshot: draggedFeature.id
-					? () =>
-							this.readFeature.getGeometry<Polygon>(
-								draggedFeature.id as FeatureId,
-							)
-					: () => null,
-				project: this.project,
-				unproject: this.unproject,
-			});
-
-			if (snapped) {
-				snappedCoordinate = snapped;
-			}
-		}
-
-		return snappedCoordinate;
-	}
-
 	drag(
 		event: TerraDrawMouseEvent,
 		allowSelfIntersection: boolean,
@@ -218,18 +133,18 @@ export class DragCoordinateBehavior extends TerraDrawModeBehavior {
 			geometry.type === "Polygon" &&
 			(index === updatedCoordinates.length - 1 || index === 0);
 
-		const draggedFeature: GeoJSONStoreFeatures = {
-			type: "Feature",
-			id: draggedFeatureId,
-			geometry,
-			properties,
-		};
-
-		const updatedCoordinate = this.snapCoordinate(
+		const updatedCoordinate = this.snappingBehavior.getSnappedCoordinate(
 			event,
 			snapping,
-			draggedFeature,
-		);
+			{
+				currentId: draggedFeatureId,
+				currentCoordinate: index,
+				featureFilter: (feature) =>
+					Boolean(
+						feature.properties && feature.properties.mode === properties.mode,
+					),
+			},
+		) ?? [event.lng, event.lat];
 
 		// Ensure that coordinates do not exceed
 		// lng lat limits. Long term we may want to figure out

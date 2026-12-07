@@ -4,13 +4,13 @@ import { MockCursorEvent } from "../test/mock-cursor-event";
 import { BehaviorConfig } from "./base.behavior";
 import { ClickBoundingBoxBehavior } from "./click-bounding-box.behavior";
 import { PixelDistanceBehavior } from "./pixel-distance.behavior";
-import { CoordinateSnappingBehavior } from "./coordinate-snapping.behavior";
+import { NearestPointerTargetBehavior } from "./nearest-pointer-target.behavior";
 
-describe("CoordinateSnappingBehavior", () => {
+describe("NearestPointerTargetBehavior", () => {
 	describe("constructor", () => {
 		it("constructs", () => {
 			const config = MockBehaviorConfig("test");
-			new CoordinateSnappingBehavior(
+			new NearestPointerTargetBehavior(
 				config,
 				new PixelDistanceBehavior(config),
 				new ClickBoundingBoxBehavior(config),
@@ -20,41 +20,41 @@ describe("CoordinateSnappingBehavior", () => {
 
 	describe("api", () => {
 		let config: BehaviorConfig;
-		let coordinateSnappingBehavior: CoordinateSnappingBehavior;
+		let nearestTarget: NearestPointerTargetBehavior;
 
 		beforeEach(() => {
 			config = MockBehaviorConfig("test");
-			coordinateSnappingBehavior = new CoordinateSnappingBehavior(
+			nearestTarget = new NearestPointerTargetBehavior(
 				config,
 				new PixelDistanceBehavior(config),
 				new ClickBoundingBoxBehavior(config),
 			);
 		});
 
-		describe("getSnappableCoordinate", () => {
-			it("returns undefined if not snappable", () => {
-				const snappedCoord = coordinateSnappingBehavior.getSnappableCoordinate(
+		describe("findCoordinateAtPointer", () => {
+			it("returns no coordinate if none is near the pointer", () => {
+				const hit = nearestTarget.findCoordinateAtPointer(
 					MockCursorEvent({ lng: 0, lat: 0 }),
-					"mockId",
 				);
 
-				expect(snappedCoord).toBe(undefined);
+				expect(hit.coordinate).toBeUndefined();
 			});
 
-			it("returns a snappable coordinate if one exists", () => {
-				// Ensure there is something to snap too by
-				// creating an existing polygon
-				createStorePolygon(config);
+			it("returns the feature and index of a polygon coordinate", () => {
+				const id = createStorePolygon(config);
 
-				const snappedCoord = coordinateSnappingBehavior.getSnappableCoordinate(
+				const hit = nearestTarget.findCoordinateAtPointer(
 					MockCursorEvent({ lng: 0, lat: 0 }),
-					"currentId",
 				);
 
-				expect(snappedCoord).toStrictEqual([0, 0]);
+				expect(hit).toMatchObject({
+					coordinate: [0, 0],
+					featureId: id,
+					featureCoordinateIndex: 0,
+				});
 			});
 
-			it("returns a snappable coordinate for point features", () => {
+			it("finds the coordinate of a point feature", () => {
 				config.store.create([
 					{
 						geometry: {
@@ -67,12 +67,11 @@ describe("CoordinateSnappingBehavior", () => {
 					},
 				]);
 
-				const snappedCoord = coordinateSnappingBehavior.getSnappableCoordinate(
+				const hit = nearestTarget.findCoordinateAtPointer(
 					MockCursorEvent({ lng: 10, lat: 10 }),
-					"currentId",
 				);
 
-				expect(snappedCoord).toStrictEqual([10, 10]);
+				expect(hit.coordinate).toStrictEqual([10, 10]);
 			});
 		});
 	});

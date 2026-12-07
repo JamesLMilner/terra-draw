@@ -1,9 +1,8 @@
 import { BehaviorConfig, TerraDrawModeBehavior } from "./base.behavior";
-import { Snappable, TerraDrawMouseEvent } from "../common";
+import { TerraDrawMouseEvent } from "../common";
 import { Feature, Position } from "geojson";
-import { ClickBoundingBoxBehavior } from "./click-bounding-box.behavior";
-import { BBoxPolygon, FeatureId } from "../store/store";
-import { PixelDistanceBehavior } from "./pixel-distance.behavior";
+import { FeatureId } from "../store/store";
+import { NearestPointerTargetBehavior } from "./nearest-pointer-target.behavior";
 import { nearestPointOnLine } from "../geometry/point-on-line";
 import { webMercatorNearestPointOnLine } from "../geometry/web-mercator-point-on-line";
 import { limitPrecision } from "../geometry/limit-decimal-precision";
@@ -11,8 +10,7 @@ import { limitPrecision } from "../geometry/limit-decimal-precision";
 export class LineSnappingBehavior extends TerraDrawModeBehavior {
 	constructor(
 		readonly config: BehaviorConfig,
-		private readonly pixelDistance: PixelDistanceBehavior,
-		private readonly clickBoundingBox: ClickBoundingBoxBehavior,
+		private readonly nearestTarget: NearestPointerTargetBehavior,
 	) {
 		super(config);
 	}
@@ -69,67 +67,52 @@ export class LineSnappingBehavior extends TerraDrawModeBehavior {
 		event: TerraDrawMouseEvent,
 		filter?: (feature: Feature) => boolean,
 	) => {
-		const boundingBox = this.clickBoundingBox.create(event) as BBoxPolygon;
-		const features = this.store.search(boundingBox, filter);
-		const closest: Snappable = {
-			featureId: undefined,
-			featureCoordinateIndex: undefined,
-			coordinate: undefined,
-			minDistance: Infinity,
-		};
-		features.forEach((feature) => {
-			let coordinates: Position[];
-			if (feature.geometry.type === "Polygon") {
-				coordinates = feature.geometry.coordinates[0];
-			} else if (feature.geometry.type === "LineString") {
-				coordinates = feature.geometry.coordinates;
-			} else {
-				return;
-			}
+		const closest = this.nearestTarget.findNearest(
+			event,
+			(feature, consider) => {
+				let coordinates: Position[];
+				if (feature.geometry.type === "Polygon") {
+					coordinates = feature.geometry.coordinates[0];
+				} else if (feature.geometry.type === "LineString") {
+					coordinates = feature.geometry.coordinates;
+				} else {
+					return;
+				}
 
-			const lines: [Position, Position][] = [];
+				const lines: [Position, Position][] = [];
 
-			for (let i = 0; i < coordinates.length - 1; i++) {
-				lines.push([coordinates[i], coordinates[i + 1]]);
-			}
+				for (let i = 0; i < coordinates.length - 1; i++) {
+					lines.push([coordinates[i], coordinates[i + 1]]);
+				}
 
-			let nearest:
-				| {
-						coordinate: Position;
-						lineIndex: number;
-						distance: number;
-				  }
-				| undefined;
+				let nearest:
+					| {
+							coordinate: Position;
+							lineIndex: number;
+							distance: number;
+					  }
+					| undefined;
 
-			const lngLat: Position = [event.lng, event.lat];
+				const lngLat: Position = [event.lng, event.lat];
+				if (this.config.projection === "web-mercator") {
+					nearest = webMercatorNearestPointOnLine(lngLat, lines);
+				} else if (this.config.projection === "globe") {
+					nearest = nearestPointOnLine(lngLat, lines);
+				}
 
-			if (this.config.projection === "web-mercator") {
-				nearest = webMercatorNearestPointOnLine(lngLat, lines);
-			} else if (this.config.projection === "globe") {
-				nearest = nearestPointOnLine(lngLat, lines);
-			}
+				if (nearest) {
+					consider(nearest.coordinate, nearest.lineIndex);
+				}
+			},
+			filter,
+		);
 
-			if (!nearest) {
-				return;
-			}
-
-			const distance = this.pixelDistance.measure(event, nearest.coordinate);
-			if (distance < closest.minDistance && distance < this.pointerDistance) {
-				closest.featureId = feature.id;
-				closest.coordinate = [
-					limitPrecision(
-						nearest.coordinate[0],
-						this.config.coordinatePrecision,
-					),
-					limitPrecision(
-						nearest.coordinate[1],
-						this.config.coordinatePrecision,
-					),
-				];
-				closest.featureCoordinateIndex = nearest.lineIndex;
-				closest.minDistance = distance;
-			}
-		});
+		if (closest.coordinate) {
+			closest.coordinate = [
+				limitPrecision(closest.coordinate[0], this.config.coordinatePrecision),
+				limitPrecision(closest.coordinate[1], this.config.coordinatePrecision),
+			];
+		}
 
 		return closest;
 	};

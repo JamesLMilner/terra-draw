@@ -68,7 +68,7 @@ describe("TerraDrawAngledRectangleMode", () => {
 	});
 
 	describe("snapping", () => {
-		it("snaps the baseline to a vertex and edge and uses a filtered point for depth", () => {
+		it("snaps the baseline to a coordinate and edge and uses a filtered point for depth", () => {
 			const mode = new TerraDrawAngledRectangleMode({
 				snapping: {
 					toCoordinate: true,

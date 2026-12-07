@@ -29,14 +29,13 @@ import {
 } from "../base.mode";
 import { ValidatePointFeature } from "../../validations/point.validation";
 import { BehaviorConfig } from "../base.behavior";
+import { SnappingBehavior } from "../snapping.behavior";
+import { NearestPointerTargetBehavior } from "../nearest-pointer-target.behavior";
 import { ClickBoundingBoxBehavior } from "../click-bounding-box.behavior";
 import { PixelDistanceBehavior } from "../pixel-distance.behavior";
 import { MutateFeatureBehavior, Mutations } from "../mutate-feature.behavior";
 import { PointSearchBehavior } from "../point-search.behavior";
 import { isBoolean, isNonNullObject } from "../../common/checks";
-import { CoordinateSnappingBehavior } from "../coordinate-snapping.behavior";
-import { LineSnappingBehavior } from "../line-snapping.behavior";
-import { FeatureSnappingBehavior } from "../feature-snapping.behavior";
 
 type MarkerModeStyling = {
 	/** Marker must be a PNG or JPG  */
@@ -82,16 +81,13 @@ export class TerraDrawMarkerMode extends TerraDrawBaseDrawMode<MarkerModeStyling
 
 	// Internal state
 	private editedFeatureId: FeatureId | undefined;
-	private snappedPointId: FeatureId | undefined;
+	private snappingBehavior!: SnappingBehavior;
 
 	// Behaviors
 	private pixelDistance!: PixelDistanceBehavior;
 	private clickBoundingBox!: ClickBoundingBoxBehavior;
 	private pointSearch!: PointSearchBehavior;
 	private mutateFeature!: MutateFeatureBehavior;
-	private coordinateSnapping!: CoordinateSnappingBehavior;
-	private lineSnapping!: LineSnappingBehavior;
-	private featureSnapping!: FeatureSnappingBehavior;
 
 	constructor(options?: TerraDrawMarkerModeOptions<MarkerModeStyling>) {
 		super(options, true);
@@ -166,7 +162,7 @@ export class TerraDrawMarkerMode extends TerraDrawBaseDrawMode<MarkerModeStyling
 	/** @internal */
 	cleanUp() {
 		this.editedFeatureId = undefined;
-		this.deleteSnappedPoint();
+		this.snappingBehavior?.clearGuidancePoint();
 	}
 
 	onDragStart(
@@ -251,7 +247,7 @@ export class TerraDrawMarkerMode extends TerraDrawBaseDrawMode<MarkerModeStyling
 
 		this.setCursor(this.cursors.dragEnd);
 		this.editedFeatureId = undefined;
-		this.deleteSnappedPoint();
+		this.snappingBehavior.clearGuidancePoint();
 		setMapDraggability(true);
 
 		this.onFinish(featureId, {
@@ -268,23 +264,19 @@ export class TerraDrawMarkerMode extends TerraDrawBaseDrawMode<MarkerModeStyling
 			this.pixelDistance,
 			this.clickBoundingBox,
 		);
-		this.coordinateSnapping = new CoordinateSnappingBehavior(
-			config,
-			this.pixelDistance,
-			this.clickBoundingBox,
-		);
-		this.lineSnapping = new LineSnappingBehavior(
-			config,
-			this.pixelDistance,
-			this.clickBoundingBox,
-		);
-		this.featureSnapping = new FeatureSnappingBehavior(
-			this.coordinateSnapping,
-			this.lineSnapping,
-		);
 		this.mutateFeature = new MutateFeatureBehavior(config, {
 			validate: this.validate,
 		});
+		this.snappingBehavior = new SnappingBehavior(
+			config,
+			{ showGuidanceByDefault: false },
+			this.mutateFeature,
+			new NearestPointerTargetBehavior(
+				config,
+				this.pixelDistance,
+				this.clickBoundingBox,
+			),
+		);
 	}
 
 	/** @internal */
@@ -365,7 +357,7 @@ export class TerraDrawMarkerMode extends TerraDrawBaseDrawMode<MarkerModeStyling
 	}
 
 	private onLeftClick(event: TerraDrawMouseEvent) {
-		this.deleteSnappedPoint();
+		this.snappingBehavior.clearGuidancePoint();
 
 		const feature = this.mutateFeature.createPoint({
 			coordinates: this.snapCoordinate(event),
@@ -398,87 +390,20 @@ export class TerraDrawMarkerMode extends TerraDrawBaseDrawMode<MarkerModeStyling
 
 	private updateSnappedCoordinate(event: TerraDrawMouseEvent) {
 		const snappedCoordinate = this.getSnappedCoordinate(event);
-
-		// NOTE: Defaults to showing only if the snapping option is enabled - this differs
-		// from other non-point modes where snapping might be shown by default.
-		if (snappedCoordinate && this.snapping?.showSnappingPoint === true) {
-			if (this.snappedPointId) {
-				this.mutateFeature.updateGuidancePoints([
-					{
-						featureId: this.snappedPointId,
-						coordinate: snappedCoordinate,
-					},
-				]);
-			} else {
-				this.snappedPointId = this.mutateFeature.createGuidancePoint({
-					coordinate: snappedCoordinate,
-					type: COMMON_PROPERTIES.SNAPPING_POINT,
-				});
-			}
-		} else {
-			this.deleteSnappedPoint();
-		}
-	}
-
-	private deleteSnappedPoint() {
-		if (!this.snappedPointId) {
-			return;
-		}
-
-		this.mutateFeature.deleteFeatureIfPresent(this.snappedPointId);
-		this.snappedPointId = undefined;
+		this.snappingBehavior.updateGuidancePoint(
+			snappedCoordinate,
+			this.snapping?.showSnappingPoint,
+		);
 	}
 
 	private getSnappedCoordinate(
 		event: TerraDrawMouseEvent,
 		currentFeatureId?: FeatureId,
 	): Position | undefined {
-		let snappedCoordinate: Position | undefined;
-
-		if (this.snapping?.toCoordinate) {
-			const snapped = currentFeatureId
-				? this.coordinateSnapping.getSnappableCoordinate(
-						event,
-						currentFeatureId,
-					)
-				: this.coordinateSnapping.getSnappableCoordinateFirstClick(event);
-
-			if (snapped) {
-				snappedCoordinate = snapped;
-			}
-		}
-
-		if (this.snapping?.toFeature) {
-			const snappable = this.featureSnapping.getSnappable(
-				event,
-				currentFeatureId,
-				this.snapping.toFeature.filter,
-				{
-					toLine: this.snapping.toFeature.toLine,
-					toCoordinate: this.snapping.toFeature.toCoordinate,
-				},
-			);
-
-			if (snappable.coordinate) {
-				snappedCoordinate = snappable.coordinate;
-			}
-		}
-
-		if (this.snapping?.toCustom) {
-			const snapped = this.snapping.toCustom(event, {
-				currentCoordinate: 0,
-				currentId: currentFeatureId,
-				getCurrentGeometrySnapshot: () => null,
-				project: this.project,
-				unproject: this.unproject,
-			});
-
-			if (snapped) {
-				snappedCoordinate = snapped;
-			}
-		}
-
-		return snappedCoordinate;
+		return this.snappingBehavior.getSnappedCoordinate(event, this.snapping, {
+			currentId: currentFeatureId,
+			currentCoordinate: 0,
+		});
 	}
 
 	private onRightClick(event: TerraDrawMouseEvent) {

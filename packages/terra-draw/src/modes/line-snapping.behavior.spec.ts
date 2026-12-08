@@ -5,6 +5,7 @@ import { BehaviorConfig } from "./base.behavior";
 import { ClickBoundingBoxBehavior } from "./click-bounding-box.behavior";
 import { PixelDistanceBehavior } from "./pixel-distance.behavior";
 import { LineSnappingBehavior } from "./line-snapping.behavior";
+import { NearestPointerTargetBehavior } from "./nearest-pointer-target.behavior";
 import { coordinatePrecisionIsValid } from "../geometry/boolean/is-valid-coordinate";
 
 describe("LineSnappingBehavior", () => {
@@ -13,8 +14,11 @@ describe("LineSnappingBehavior", () => {
 			const config = MockBehaviorConfig("test");
 			new LineSnappingBehavior(
 				config,
-				new PixelDistanceBehavior(config),
-				new ClickBoundingBoxBehavior(config),
+				new NearestPointerTargetBehavior(
+					config,
+					new PixelDistanceBehavior(config),
+					new ClickBoundingBoxBehavior(config),
+				),
 			);
 		});
 	});
@@ -30,8 +34,11 @@ describe("LineSnappingBehavior", () => {
 					config = MockBehaviorConfig("test", projection);
 					lineSnappingBehavior = new LineSnappingBehavior(
 						config,
-						new PixelDistanceBehavior(config),
-						new ClickBoundingBoxBehavior(config),
+						new NearestPointerTargetBehavior(
+							config,
+							new PixelDistanceBehavior(config),
+							new ClickBoundingBoxBehavior(config),
+						),
 					);
 				});
 
@@ -83,8 +90,11 @@ describe("LineSnappingBehavior", () => {
 						config = MockBehaviorConfig("test", projection, 100);
 						lineSnappingBehavior = new LineSnappingBehavior(
 							config,
-							new PixelDistanceBehavior(config),
-							new ClickBoundingBoxBehavior(config),
+							new NearestPointerTargetBehavior(
+								config,
+								new PixelDistanceBehavior(config),
+								new ClickBoundingBoxBehavior(config),
+							),
 						);
 
 						// Ensure there is something to snap too by
@@ -167,8 +177,11 @@ describe("LineSnappingBehavior", () => {
 						config = MockBehaviorConfig("test", projection, 100);
 						lineSnappingBehavior = new LineSnappingBehavior(
 							config,
-							new PixelDistanceBehavior(config),
-							new ClickBoundingBoxBehavior(config),
+							new NearestPointerTargetBehavior(
+								config,
+								new PixelDistanceBehavior(config),
+								new ClickBoundingBoxBehavior(config),
+							),
 						);
 
 						// Ensure there is something to snap too by

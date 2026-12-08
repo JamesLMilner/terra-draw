@@ -45,12 +45,11 @@ import {
 } from "../../common/checks";
 
 import { ReadFeatureBehavior } from "../read-feature.behavior";
-import { CoordinatePointBehavior } from "../select/behaviors/coordinate-point.behavior";
-import { PixelDistanceBehavior } from "../pixel-distance.behavior";
+import { SnappingBehavior } from "../snapping.behavior";
+import { NearestPointerTargetBehavior } from "../nearest-pointer-target.behavior";
 import { ClickBoundingBoxBehavior } from "../click-bounding-box.behavior";
-import { CoordinateSnappingBehavior } from "../coordinate-snapping.behavior";
-import { LineSnappingBehavior } from "../line-snapping.behavior";
-import { FeatureSnappingBehavior } from "../feature-snapping.behavior";
+import { PixelDistanceBehavior } from "../pixel-distance.behavior";
+import { CoordinatePointBehavior } from "../select/behaviors/coordinate-point.behavior";
 
 type TerraDrawCircleModeKeyEvents = {
 	cancel: KeyboardEvent["key"] | null;
@@ -121,17 +120,12 @@ export class TerraDrawCircleMode extends TerraDrawBaseDrawMode<CirclePolygonStyl
 	private minimumSegments = 3;
 	private showCoordinatePoints = false;
 	private snapping: OneDimensionalSnapping | undefined;
-	private snappedPointId: FeatureId | undefined;
+	private snappingBehavior!: SnappingBehavior;
 
 	// Behaviors
 	private readFeature!: ReadFeatureBehavior;
 	private coordinatePoints!: CoordinatePointBehavior;
 	private mutateFeature!: MutateFeatureBehavior;
-	private pixelDistance!: PixelDistanceBehavior;
-	private clickBoundingBox!: ClickBoundingBoxBehavior;
-	private coordinateSnapping!: CoordinateSnappingBehavior;
-	private lineSnapping!: LineSnappingBehavior;
-	private featureSnapping!: FeatureSnappingBehavior;
 
 	/**
 	 * Create a new circle mode instance
@@ -228,7 +222,7 @@ export class TerraDrawCircleMode extends TerraDrawBaseDrawMode<CirclePolygonStyl
 		event: TerraDrawMouseEvent,
 		drawType: DrawType = "click",
 	): void {
-		this.deleteSnappedPoint();
+		this.snappingBehavior.clearGuidancePoint();
 
 		this.center = this.getSnappedCoordinate(event) ?? [event.lng, event.lat];
 		this.endPosition = [event.lng, event.lat];
@@ -330,80 +324,18 @@ export class TerraDrawCircleMode extends TerraDrawBaseDrawMode<CirclePolygonStyl
 
 	private updateSnappedCoordinate(event: TerraDrawMouseEvent) {
 		const snappedCoordinate = this.getSnappedCoordinate(event);
-
-		if (snappedCoordinate && this.snapping?.showSnappingPoint !== false) {
-			if (this.snappedPointId) {
-				this.mutateFeature.updateGuidancePoints([
-					{
-						featureId: this.snappedPointId,
-						coordinate: snappedCoordinate,
-					},
-				]);
-			} else {
-				this.snappedPointId = this.mutateFeature.createGuidancePoint({
-					coordinate: snappedCoordinate,
-					type: COMMON_PROPERTIES.SNAPPING_POINT,
-				});
-			}
-		} else {
-			this.deleteSnappedPoint();
-		}
-	}
-
-	private deleteSnappedPoint() {
-		if (!this.snappedPointId) {
-			return;
-		}
-
-		this.mutateFeature.deleteFeatureIfPresent(this.snappedPointId);
-		this.snappedPointId = undefined;
+		this.snappingBehavior.updateGuidancePoint(
+			snappedCoordinate,
+			this.snapping?.showSnappingPoint,
+		);
 	}
 
 	private getSnappedCoordinate(
 		event: TerraDrawMouseEvent,
 	): Position | undefined {
-		let snappedCoordinate: Position | undefined;
-
-		if (this.snapping?.toCoordinate) {
-			const snapped =
-				this.coordinateSnapping.getSnappableCoordinateFirstClick(event);
-
-			if (snapped) {
-				snappedCoordinate = snapped;
-			}
-		}
-
-		if (this.snapping?.toFeature) {
-			const snappable = this.featureSnapping.getSnappable(
-				event,
-				undefined,
-				this.snapping.toFeature.filter,
-				{
-					toLine: this.snapping.toFeature.toLine,
-					toCoordinate: this.snapping.toFeature.toCoordinate,
-				},
-			);
-
-			if (snappable.coordinate) {
-				snappedCoordinate = snappable.coordinate;
-			}
-		}
-
-		if (this.snapping?.toCustom) {
-			const snapped = this.snapping.toCustom(event, {
-				currentCoordinate: 0,
-				currentId: undefined,
-				getCurrentGeometrySnapshot: () => null,
-				project: this.project,
-				unproject: this.unproject,
-			});
-
-			if (snapped) {
-				snappedCoordinate = snapped;
-			}
-		}
-
-		return snappedCoordinate;
+		return this.snappingBehavior.getSnappedCoordinate(event, this.snapping, {
+			currentCoordinate: 0,
+		});
 	}
 
 	/** @internal */
@@ -481,7 +413,7 @@ export class TerraDrawCircleMode extends TerraDrawBaseDrawMode<CirclePolygonStyl
 	cleanUp() {
 		const currentId = this.currentCircleId;
 
-		this.deleteSnappedPoint();
+		this.snappingBehavior.clearGuidancePoint();
 
 		this.center = undefined;
 		this.currentCircleId = undefined;
@@ -746,26 +678,20 @@ export class TerraDrawCircleMode extends TerraDrawBaseDrawMode<CirclePolygonStyl
 		this.mutateFeature = new MutateFeatureBehavior(config, {
 			validate: this.validate,
 		});
+		this.snappingBehavior = new SnappingBehavior(
+			config,
+			{},
+			this.mutateFeature,
+			new NearestPointerTargetBehavior(
+				config,
+				new PixelDistanceBehavior(config),
+				new ClickBoundingBoxBehavior(config),
+			),
+		);
 		this.coordinatePoints = new CoordinatePointBehavior(
 			config,
 			this.readFeature,
 			this.mutateFeature,
-		);
-		this.pixelDistance = new PixelDistanceBehavior(config);
-		this.clickBoundingBox = new ClickBoundingBoxBehavior(config);
-		this.coordinateSnapping = new CoordinateSnappingBehavior(
-			config,
-			this.pixelDistance,
-			this.clickBoundingBox,
-		);
-		this.lineSnapping = new LineSnappingBehavior(
-			config,
-			this.pixelDistance,
-			this.clickBoundingBox,
-		);
-		this.featureSnapping = new FeatureSnappingBehavior(
-			this.coordinateSnapping,
-			this.lineSnapping,
 		);
 	}
 }

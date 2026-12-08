@@ -67,6 +67,126 @@ describe("TerraDrawAngledRectangleMode", () => {
 		});
 	});
 
+	describe("snapping", () => {
+		it("snaps the baseline to a coordinate and edge and uses a filtered point for depth", () => {
+			const mode = new TerraDrawAngledRectangleMode({
+				snapping: {
+					toCoordinate: true,
+					toLine: true,
+					toFeature: { filter: (feature) => feature.geometry.type === "Point" },
+				},
+				styles: { snappingPointColor: "#ff0000" },
+			});
+			const config = MockModeConfig(mode.mode);
+			config.store.create([
+				{
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[0, 0],
+								[4, 0],
+								[4, 4],
+								[0, 4],
+								[0, 0],
+							],
+						],
+					},
+					properties: { mode: mode.mode },
+				},
+				{
+					geometry: { type: "Point", coordinates: [3, 3] },
+					properties: { mode: "point" },
+				},
+			]);
+			mode.register(config);
+			mode.start();
+
+			const first = MockCursorEvent({ lng: -0.05, lat: 0.1 });
+			mode.onMouseMove(first);
+			const [, , guide] = config.store.copyAll();
+			expect(guide.properties[COMMON_PROPERTIES.SNAPPING_POINT]).toBe(true);
+			expect(guide.geometry.coordinates).toEqual([0, 0]);
+			expect(mode.styleFeature(guide).pointColor).toBe("#ff0000");
+			mode.onClick(first);
+
+			mode.onMouseMove(MockCursorEvent({ lng: 2, lat: 0.1 }));
+			const [, , preview] = config.store.copyAll();
+			expect((preview.geometry as Polygon).coordinates[0][1]).toEqual([2, 0]);
+			mode.onClick(MockCursorEvent({ lng: 2.9, lat: 0.12 }));
+			const [, , committed] = config.store.copyAll();
+			expect(
+				(committed.geometry as Polygon).coordinates[0].slice(0, 2),
+			).toEqual([
+				[0, 0],
+				[2.9, 0],
+			]);
+
+			mode.onMouseMove(MockCursorEvent({ lng: 2, lat: 2 }));
+			mode.onClick(MockCursorEvent({ lng: 3.1, lat: 3.1 }));
+			const [, , finished] = config.store.copyAll();
+			expect(finished.geometry.coordinates).toEqual([
+				[
+					[0, 0],
+					[2.9, 0],
+					[2.9, 3],
+					[0, 3],
+					[0, 0],
+				],
+			]);
+			expect(config.store.copyAll()).toHaveLength(3);
+			expect(config.onFinish).toHaveBeenCalledTimes(1);
+		});
+
+		it("passes each drawing step to custom snapping and can hide the guide", () => {
+			const targets = [
+				[1, 1],
+				[3, 1],
+				[3, 3],
+			];
+			const mode = new TerraDrawAngledRectangleMode({
+				snapping: {
+					toCustom: (
+						_event,
+						{ currentCoordinate, getCurrentGeometrySnapshot },
+					) => {
+						const geometry = getCurrentGeometrySnapshot();
+						expect(geometry?.type ?? null).toBe(
+							currentCoordinate === 0 ? null : "Polygon",
+						);
+						return currentCoordinate === undefined
+							? undefined
+							: targets[currentCoordinate];
+					},
+					showSnappingPoint: false,
+				},
+			});
+			const config = MockModeConfig(mode.mode);
+			mode.register(config);
+			mode.start();
+
+			const cursor = MockCursorEvent({ lng: 0, lat: 0 });
+			mode.onMouseMove(cursor);
+			expect(config.store.copyAll()).toHaveLength(0);
+			mode.onClick(cursor);
+			mode.onClick(cursor);
+			mode.onClick(cursor);
+
+			const [rectangle] = config.store.copyAll();
+			expect(rectangle.geometry.coordinates).toEqual([
+				[
+					[1, 1],
+					[3, 1],
+					[3, 3],
+					[1, 3],
+					[1, 1],
+				],
+			]);
+			expect(config.store.copyAll()).toHaveLength(1);
+			expect(config.onFinish).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe("lifecycle", () => {
 		it("registers correctly", () => {
 			const angledRectangleMode = new TerraDrawAngledRectangleMode();

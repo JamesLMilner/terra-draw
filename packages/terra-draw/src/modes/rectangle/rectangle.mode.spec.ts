@@ -75,6 +75,273 @@ describe("TerraDrawRectangleMode", () => {
 		});
 	});
 
+	describe("snapping", () => {
+		const snappingPoints = (store: TerraDrawGeoJSONStore) =>
+			store.copyAllWhere(
+				(properties) => properties[COMMON_PROPERTIES.SNAPPING_POINT] === true,
+			);
+
+		it("snaps both click corners to existing rectangle vertices", () => {
+			const mode = new TerraDrawRectangleMode({
+				snapping: { toCoordinate: true },
+			});
+			const config = MockModeConfig(mode.mode);
+			config.store.create([
+				{
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[0, 0],
+								[2, 0],
+								[2, 2],
+								[0, 2],
+								[0, 0],
+							],
+						],
+					},
+					properties: { mode: mode.mode },
+				},
+			]);
+			mode.register(config);
+			mode.start();
+
+			const start = MockCursorEvent({ lng: 0.05, lat: 0.05 });
+			mode.onMouseMove(start);
+			expect(snappingPoints(config.store)[0].geometry.coordinates).toEqual([
+				0, 0,
+			]);
+			mode.onClick(start);
+			expect(snappingPoints(config.store)).toHaveLength(0);
+
+			mode.onMouseMove(MockCursorEvent({ lng: 1, lat: 1 }));
+			mode.onMouseMove(MockCursorEvent({ lng: 1.05, lat: 1.05 }));
+			const [, rectangle] = config.store.copyAll();
+			expect(rectangle.geometry.coordinates).toEqual([
+				[
+					[0, 0],
+					[1.05, 0],
+					[1.05, 1.05],
+					[0, 1.05],
+					[0, 0],
+				],
+			]);
+			expect(snappingPoints(config.store)).toHaveLength(0);
+
+			// The final click can land on a different target from the last mouse move.
+			mode.onClick(MockCursorEvent({ lng: 2.05, lat: 2.05 }));
+			expect(
+				config.store.getGeometryCopy(rectangle.id as string).coordinates,
+			).toEqual([
+				[
+					[0, 0],
+					[2, 0],
+					[2, 2],
+					[0, 2],
+					[0, 0],
+				],
+			]);
+		});
+
+		it("snaps the drag preview and release to filtered features", () => {
+			const mode = new TerraDrawRectangleMode({
+				drawInteraction: "click-drag",
+				snapping: {
+					toFeature: {
+						filter: (feature) => feature.properties?.mode === "point",
+					},
+				},
+			});
+			const config = MockModeConfig(mode.mode);
+			config.store.create(
+				[
+					[0, 0],
+					[1, 1],
+					[2, 2],
+				].map((coordinates) => ({
+					geometry: { type: "Point", coordinates },
+					properties: { mode: "point" },
+				})),
+			);
+			mode.register(config);
+			mode.start();
+
+			const setMapDraggability = jest.fn();
+			mode.onDragStart(
+				MockCursorEvent({ lng: 0.05, lat: 0.05 }),
+				setMapDraggability,
+			);
+			mode.onDrag(
+				MockCursorEvent({ lng: 1.05, lat: 1.05 }),
+				setMapDraggability,
+			);
+			expect(snappingPoints(config.store)[0].geometry.coordinates).toEqual([
+				1, 1,
+			]);
+
+			mode.onDragEnd(
+				MockCursorEvent({ lng: 2.05, lat: 2.05 }),
+				setMapDraggability,
+			);
+			expect(
+				config.store.copyAllWhere(
+					(properties) => properties.mode === mode.mode,
+				)[0].geometry.coordinates,
+			).toEqual([
+				[
+					[0, 0],
+					[2, 0],
+					[2, 2],
+					[0, 2],
+					[0, 0],
+				],
+			]);
+			expect(snappingPoints(config.store)).toHaveLength(0);
+		});
+
+		it("snaps a corner to an existing rectangle edge and clears the guide on cancel", () => {
+			const mode = new TerraDrawRectangleMode({
+				snapping: { toLine: true },
+				styles: { snappingPointColor: "#ff0000" },
+			});
+			const config = MockModeConfig(mode.mode);
+			config.store.create([
+				{
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[0, 0],
+								[2, 0],
+								[2, 2],
+								[0, 2],
+								[0, 0],
+							],
+						],
+					},
+					properties: { mode: mode.mode },
+				},
+			]);
+			mode.register(config);
+			mode.start();
+			mode.onClick(MockCursorEvent({ lng: 1, lat: -1 }));
+			mode.onMouseMove(MockCursorEvent({ lng: 1.5, lat: -0.05 }));
+
+			const [point] = snappingPoints(config.store);
+			expect(point.geometry.coordinates).toEqual([1.5, 0]);
+			expect(mode.styleFeature(point).pointColor).toBe("#ff0000");
+
+			mode.onKeyUp(MockKeyboardEvent({ key: "Escape" }));
+			expect(config.store.copyAll()).toHaveLength(1);
+		});
+
+		it("passes both corner indices to custom snapping and finishes from the preview", () => {
+			const mode = new TerraDrawRectangleMode({
+				snapping: {
+					toCustom: (_event, context) => {
+						if (context.currentCoordinate === 0) {
+							expect(context.getCurrentGeometrySnapshot()).toBeNull();
+							return [0, 0];
+						}
+						expect(context.currentCoordinate).toBe(2);
+						expect(context.getCurrentGeometrySnapshot()?.type).toBe("Polygon");
+						return [2, 2];
+					},
+					showSnappingPoint: false,
+				},
+			});
+			const config = MockModeConfig(mode.mode);
+			mode.register(config);
+			mode.start();
+			mode.onClick(MockCursorEvent({ lng: 0.1, lat: 0.1 }));
+			mode.onMouseMove(MockCursorEvent({ lng: 1.9, lat: 1.9 }));
+			expect(snappingPoints(config.store)).toHaveLength(0);
+			mode.onKeyUp(MockKeyboardEvent({ key: "Enter" }));
+
+			expect(config.store.copyAll()[0].geometry.coordinates).toEqual([
+				[
+					[0, 0],
+					[2, 0],
+					[2, 2],
+					[0, 2],
+					[0, 0],
+				],
+			]);
+			expect(config.onFinish).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			{ snapping: { toCoordinate: true }, pointerLat: 1.9, targetLat: 2 },
+			{ snapping: { toLine: true }, pointerLat: 1.25, targetLat: 1.25 },
+		])(
+			"snaps both corners to the same vertical edge with $snapping",
+			({ snapping, pointerLat, targetLat }) => {
+				const mode = new TerraDrawRectangleMode({ snapping });
+				const config = MockModeConfig(mode.mode);
+				mode.register(config);
+				mode.start();
+
+				mode.onClick(MockCursorEvent({ lng: 0, lat: 0 }));
+				mode.onClick(MockCursorEvent({ lng: 2, lat: 2 }));
+
+				mode.onClick(MockCursorEvent({ lng: -0.05, lat: -0.05 }));
+				const end = MockCursorEvent({ lng: 0.4, lat: pointerLat });
+				mode.onMouseMove(end);
+				expect(snappingPoints(config.store)[0].geometry.coordinates).toEqual([
+					0,
+					targetLat,
+				]);
+
+				mode.onClick(end);
+				const [, rectangle] = config.store.copyAll();
+				const [ring] = (rectangle.geometry as Polygon).coordinates;
+				expect(ring).toEqual(
+					expect.arrayContaining([
+						[0, 0],
+						[0, targetLat],
+					]),
+				);
+				expect(ring.every(([lng]) => lng === 0)).toBe(true);
+				expect(config.onFinish).toHaveBeenCalledTimes(2);
+			},
+		);
+
+		it("finishes a zero-width rectangle with Enter", () => {
+			const mode = new TerraDrawRectangleMode({
+				snapping: { toCoordinate: true },
+			});
+			const config = MockModeConfig(mode.mode);
+			mode.register(config);
+			mode.start();
+
+			mode.onClick(MockCursorEvent({ lng: 0, lat: 0 }));
+			mode.onMouseMove(MockCursorEvent({ lng: 0, lat: 2 }));
+			mode.onKeyUp(MockKeyboardEvent({ key: "Enter" }));
+
+			expect(config.onFinish).toHaveBeenCalledTimes(1);
+			expect(mode.state).toBe("started");
+		});
+
+		it("finishes a zero-width drag and restores map dragging", () => {
+			const mode = new TerraDrawRectangleMode({
+				drawInteraction: "click-drag",
+				snapping: { toCoordinate: true },
+			});
+			const config = MockModeConfig(mode.mode);
+			mode.register(config);
+			mode.start();
+
+			const setMapDraggability = jest.fn();
+			mode.onDragStart(MockCursorEvent({ lng: 0, lat: 0 }), setMapDraggability);
+			mode.onDragEnd(MockCursorEvent({ lng: 0, lat: 2 }), setMapDraggability);
+
+			expect(config.onFinish).toHaveBeenCalledTimes(1);
+			expect(config.store.copyAll()).toHaveLength(1);
+			expect(mode.state).toBe("started");
+			expect(setMapDraggability).toHaveBeenLastCalledWith(true);
+		});
+	});
+
 	describe("showCoordinatePoints", () => {
 		it("creates and updates a point for each rectangle coordinate", () => {
 			const rectangleMode = new TerraDrawRectangleMode({

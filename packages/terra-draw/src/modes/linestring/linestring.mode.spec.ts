@@ -780,6 +780,45 @@ describe("TerraDrawLineStringMode", () => {
 			]);
 		});
 
+		it.each([
+			{ custom: [2, 2], expected: [2, 2] },
+			{ custom: undefined, expected: [0, 0] },
+		])(
+			"uses custom snapping when available with a feature target",
+			({ custom, expected }) => {
+				const mode = new TerraDrawLineStringMode({
+					snapping: {
+						toFeature: {
+							filter: (feature) => feature.properties?.mode === "point",
+						},
+						toCustom: () => custom,
+					},
+				});
+				const config = MockModeConfig(mode.mode);
+				const { store } = config;
+				store.create([
+					{
+						geometry: { type: "Point", coordinates: [0, 0] },
+						properties: { mode: "point" },
+					},
+				]);
+				mode.register(config);
+				mode.start();
+
+				mode.onMouseMove(MockCursorEvent({ lng: 0.1, lat: 0.1 }));
+				const [guidance] = store.copyAllWhere((properties) =>
+					Boolean(properties[COMMON_PROPERTIES.SNAPPING_POINT]),
+				);
+				expect(guidance.geometry.coordinates).toEqual(expected);
+
+				mode.onClick(MockCursorEvent({ lng: 0.1, lat: 0.1 }));
+				const [line] = store.copyAllWhere(
+					(properties) => properties.mode === mode.mode,
+				);
+				expect(line.geometry.coordinates).toEqual([expected, expected]);
+			},
+		);
+
 		it("can snap from existing line once finished with snapping toCustom enabled", () => {
 			const coordinates = [
 				[5, 5],

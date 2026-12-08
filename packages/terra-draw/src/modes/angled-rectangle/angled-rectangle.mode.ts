@@ -1,4 +1,4 @@
-import { Polygon, Position } from "geojson";
+import { Position } from "geojson";
 import {
 	TerraDrawMouseEvent,
 	TerraDrawAdapterStyling,
@@ -47,13 +47,12 @@ import {
 } from "../mutate-feature.behavior";
 import { BehaviorConfig } from "../base.behavior";
 import { ReadFeatureBehavior } from "../read-feature.behavior";
+import { SnappingBehavior } from "../snapping.behavior";
+import { NearestPointerTargetBehavior } from "../nearest-pointer-target.behavior";
+import { ClickBoundingBoxBehavior } from "../click-bounding-box.behavior";
+import { PixelDistanceBehavior } from "../pixel-distance.behavior";
 import { isBoolean, isNonNullObject, isNull } from "../../common/checks";
 import { CoordinatePointBehavior } from "../select/behaviors/coordinate-point.behavior";
-import { PixelDistanceBehavior } from "../pixel-distance.behavior";
-import { ClickBoundingBoxBehavior } from "../click-bounding-box.behavior";
-import { CoordinateSnappingBehavior } from "../coordinate-snapping.behavior";
-import { LineSnappingBehavior } from "../line-snapping.behavior";
-import { FeatureSnappingBehavior } from "../feature-snapping.behavior";
 
 type TerraDrawPolygonModeKeyEvents = {
 	cancel?: KeyboardEvent["key"] | null;
@@ -117,15 +116,12 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 	private mouseMove = false;
 	private showCoordinatePoints = false;
 	private snapping: AngledRectangleSnapping | undefined;
-	private snappedPointId: FeatureId | undefined;
+	private snappingBehavior!: SnappingBehavior;
 
 	// Behaviors
 	private mutateFeature!: MutateFeatureBehavior;
 	private readFeature!: ReadFeatureBehavior;
 	private coordinatePoints!: CoordinatePointBehavior;
-	private coordinateSnapping!: CoordinateSnappingBehavior;
-	private lineSnapping!: LineSnappingBehavior;
-	private featureSnapping!: FeatureSnappingBehavior;
 
 	constructor(options?: TerraDrawAngledRectangleModeOptions<PolygonStyling>) {
 		super(options, true);
@@ -156,86 +152,17 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 
 		if (isNonNullObject(options?.snapping)) {
 			this.snapping = options.snapping;
-			this.deleteSnappedPoint();
+			this.snappingBehavior?.clearGuidancePoint();
 		}
 	}
 
 	private getSnappedCoordinate(
 		event: TerraDrawMouseEvent,
 	): Position | undefined {
-		const { snapping, currentId, currentCoordinate } = this;
-		if (!snapping) {
-			return;
-		}
-
-		let coordinate: Position | undefined;
-		if (snapping.toLine) {
-			coordinate =
-				currentId === undefined
-					? this.lineSnapping.getSnappableCoordinateFirstClick(event)
-					: this.lineSnapping.getSnappableCoordinate(event, currentId);
-		}
-
-		if (snapping.toCoordinate) {
-			const vertex =
-				currentId === undefined
-					? this.coordinateSnapping.getSnappableCoordinateFirstClick(event)
-					: this.coordinateSnapping.getSnappableCoordinate(event, currentId);
-			coordinate = vertex ?? coordinate;
-		}
-
-		if (snapping.toFeature) {
-			const { filter, toLine, toCoordinate } = snapping.toFeature;
-			const target = this.featureSnapping.getSnappable(
-				event,
-				currentId,
-				filter,
-				{
-					toLine,
-					toCoordinate,
-				},
-			);
-			coordinate = target.coordinate ?? coordinate;
-		}
-
-		return (
-			snapping.toCustom?.(event, {
-				currentId,
-				currentCoordinate,
-				getCurrentGeometrySnapshot: () =>
-					currentId === undefined
-						? null
-						: this.readFeature.getGeometry<Polygon>(currentId),
-				project: this.project,
-				unproject: this.unproject,
-			}) ?? coordinate
-		);
-	}
-
-	private updateSnappedPoint(coordinate: Position | undefined) {
-		if (!coordinate || this.snapping?.showSnappingPoint === false) {
-			this.deleteSnappedPoint();
-		} else if (
-			this.snappedPointId !== undefined &&
-			this.readFeature.hasFeature(this.snappedPointId)
-		) {
-			this.mutateFeature.updateGuidancePoints([
-				{ featureId: this.snappedPointId, coordinate },
-			]);
-		} else {
-			this.snappedPointId = this.mutateFeature.createGuidancePoint({
-				coordinate,
-				type: COMMON_PROPERTIES.SNAPPING_POINT,
-			});
-		}
-	}
-
-	private deleteSnappedPoint() {
-		if (this.snappedPointId !== undefined) {
-			const id = this.snappedPointId;
-			this.snappedPointId = undefined;
-			this.mutateFeature.deleteFeatureIfPresent(id);
-		}
+		return this.snappingBehavior.getSnappedCoordinate(event, this.snapping, {
+			currentId: this.currentId,
+			currentCoordinate: this.currentCoordinate,
+		});
 	}
 
 	private close(coordinate?: Position) {
@@ -269,7 +196,7 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 
 		this.currentCoordinate = 0;
 		this.currentId = undefined;
-		this.deleteSnappedPoint();
+		this.snappingBehavior.clearGuidancePoint();
 
 		// Go back to started state
 		if (this.state === "drawing") {
@@ -301,7 +228,10 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 		this.setCursor(this.cursors.start);
 
 		const snapped = this.getSnappedCoordinate(event);
-		this.updateSnappedPoint(snapped);
+		this.snappingBehavior.updateGuidancePoint(
+			snapped,
+			this.snapping?.showSnappingPoint,
+		);
 		this.updatePreview(snapped ?? [event.lng, event.lat]);
 	}
 
@@ -477,7 +407,7 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 				});
 				this.currentId = created.id;
 				this.currentCoordinate++;
-				this.deleteSnappedPoint();
+				this.snappingBehavior.clearGuidancePoint();
 
 				if (this.showCoordinatePoints) {
 					this.coordinatePoints.createOrUpdate({
@@ -532,7 +462,7 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 				}
 
 				this.currentCoordinate++;
-				this.deleteSnappedPoint();
+				this.snappingBehavior.clearGuidancePoint();
 			} else if (this.currentCoordinate === 2 && this.currentId) {
 				this.close(finishAtClick ? coordinate : undefined);
 			}
@@ -571,7 +501,7 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 
 		this.currentId = undefined;
 		this.currentCoordinate = 0;
-		this.deleteSnappedPoint();
+		this.snappingBehavior.clearGuidancePoint();
 		if (this.state === "drawing") {
 			this.setStarted();
 		}
@@ -693,7 +623,7 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 		if (this.currentId === feature.id) {
 			this.currentId = undefined;
 			this.currentCoordinate = 0;
-			this.deleteSnappedPoint();
+			this.snappingBehavior.clearGuidancePoint();
 			if (this.state === "drawing") {
 				this.setStarted();
 			}
@@ -714,26 +644,20 @@ export class TerraDrawAngledRectangleMode extends TerraDrawBaseDrawMode<PolygonS
 		this.mutateFeature = new MutateFeatureBehavior(config, {
 			validate: this.validate,
 		});
+		this.snappingBehavior = new SnappingBehavior(
+			config,
+			{ allowLineSnapping: true },
+			this.mutateFeature,
+			new NearestPointerTargetBehavior(
+				config,
+				new PixelDistanceBehavior(config),
+				new ClickBoundingBoxBehavior(config),
+			),
+		);
 		this.coordinatePoints = new CoordinatePointBehavior(
 			config,
 			this.readFeature,
 			this.mutateFeature,
-		);
-		const pixelDistance = new PixelDistanceBehavior(config);
-		const clickBoundingBox = new ClickBoundingBoxBehavior(config);
-		this.coordinateSnapping = new CoordinateSnappingBehavior(
-			config,
-			pixelDistance,
-			clickBoundingBox,
-		);
-		this.lineSnapping = new LineSnappingBehavior(
-			config,
-			pixelDistance,
-			clickBoundingBox,
-		);
-		this.featureSnapping = new FeatureSnappingBehavior(
-			this.coordinateSnapping,
-			this.lineSnapping,
 		);
 	}
 }

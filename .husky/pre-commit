@@ -1,6 +1,4 @@
 #!/bin/sh
 . "$(dirname "$0")/_/husky.sh"
 
-npm run format:quiet
-npm run lint:fix:quiet
-git update-index --again
+npx lint-staged

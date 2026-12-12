@@ -15,7 +15,7 @@ jobs:
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install packages
         run: npm ci
       - name: PR Conventional Commit Validation Against Commit Lint Config

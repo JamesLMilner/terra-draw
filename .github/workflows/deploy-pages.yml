@@ -19,14 +19,14 @@ jobs:
 
     steps:
       - name: Checkout repository at tag
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "24.14.1"
+          node-version: "26.x"
           cache: npm
 
       # The package is still publishing to npm, so we need to retry on install failure

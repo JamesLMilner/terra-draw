@@ -10,18 +10,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.TERRA_DRAW_PAT }}
 
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-          registry-url: "https://registry.npmjs.org"
-
-      - name: Install
-        run: npm ci
+      - uses: ./.github/actions/setup-node-and-install
 
       - name: Update Docs
         run: npm run docs

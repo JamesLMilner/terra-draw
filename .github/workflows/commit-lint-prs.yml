@@ -11,13 +11,8 @@ jobs:
   validate-pr-title:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-      - name: Install packages
-        run: npm ci
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: PR Conventional Commit Validation Against Commit Lint Config
         env:
             TITLE: ${{ github.event.pull_request.title }}

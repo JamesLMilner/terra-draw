@@ -11,60 +11,40 @@ on:
 
 jobs:
   lint:
-    runs-on: ubuntu-26.04
+    runs-on: &ubuntu ubuntu-26.04
     steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-      - name: Install Parent Folder
-        run: npm ci
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: Run linting
         run: npm run lint
 
   unused:
-    runs-on: ubuntu-26.04
+    runs-on: *ubuntu
     steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-      - name: Install Parent Folder
-        run: npm ci
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: Run unused code checking
         run: npm run unused
 
   storybook-build:
-    runs-on: ubuntu-26.04
+    runs-on: *ubuntu
     steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-      - name: Install Parent Folder
-        run: npm ci
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: Build terra-draw
         run: cd packages/terra-draw && npm run build
       - name: Build storybook
         run: cd packages/storybook && npm run storybook:build
-    
+
   storybook-smoke-test:
     # Pin to an Ubuntu release supported by Playwright 1.60.
-    runs-on: ubuntu-26.04
+    runs-on: *ubuntu
     env:
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
       MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
     steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-      - name: Install Parent Folder
-        run: npm ci
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: Build terra-draw
         run: cd packages/terra-draw && npm run build
       - name: Install Playwright
@@ -78,15 +58,10 @@ jobs:
         run: cd packages/storybook && npm run storybook:test:subset
 
   build:
-    runs-on: ubuntu-26.04
+    runs-on: *ubuntu
     steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-      - name: Install Parent Folder
-        run: npm ci
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: Ensure no package-lock.json changes
         run: git diff --exit-code
       - name: Build terra-draw
@@ -105,15 +80,10 @@ jobs:
         run: cd packages/terra-draw-openlayers-adapter && npm run build
 
   unit-tests:
-    runs-on: ubuntu-26.04
+    runs-on: *ubuntu
     steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "26.x"
-      - name: Install Parent Folder
-        run: npm ci
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: Build terra-draw
         run: cd packages/terra-draw && npm run build
       - name: Test
@@ -124,54 +94,45 @@ jobs:
   e2e-tests:
     timeout-minutes: 60
     # Pin to an Ubuntu release supported by Playwright 1.60.
-    runs-on: ubuntu-26.04
+    runs-on: *ubuntu
     steps:
-    - uses: actions/checkout@v6
-    - uses: actions/setup-node@v6
-      with:
-        node-version: "26.x"
-    - name: Install parent directory
-      run: npm ci
-    - name: Build terra-draw
-      run: cd packages/terra-draw && npm run build
-    - name: Build terra-draw-leaflet-adapter
-      run: cd packages/terra-draw-leaflet-adapter && npm run build
-    - name: Get installed Playwright version
-      id: playwright-version
-      working-directory: ./packages/e2e
-      run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> $GITHUB_ENV
-    - name: Cache playwright binaries
-      uses: actions/cache@v4
-      id: playwright-cache
-      with:
-        path: |
-          ~/.cache/ms-playwright
-        key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
-    - name: Install e2e test
-      working-directory: ./packages/e2e
-      run: npm ci --ignore-scripts
-    - run: npx playwright install --with-deps
-      working-directory: ./packages/e2e
-      timeout-minutes: 10
-      if: steps.playwright-cache.outputs.cache-hit != 'true'
-    - run: npx playwright install-deps
-      working-directory: ./packages/e2e
-      timeout-minutes: 10
-      if: steps.playwright-cache.outputs.cache-hit != 'true'
-    - name: Run Playwright tests
-      working-directory: ./packages/e2e
-      run: npm run test
-    
-  api-benchmark:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v6
-      - name: Use Node
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
+      - name: Build terra-draw
+        run: cd packages/terra-draw && npm run build
+      - name: Build terra-draw-leaflet-adapter
+        run: cd packages/terra-draw-leaflet-adapter && npm run build
+      - name: Get installed Playwright version
+        id: playwright-version
+        working-directory: ./packages/e2e
+        run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> $GITHUB_ENV
+      - name: Cache playwright binaries
+        uses: actions/cache@v4
+        id: playwright-cache
         with:
-          node-version: "26.x"
-      - name: Install Parent Folder
-        run: npm ci
+          path: |
+            ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
+      - name: Install e2e test
+        working-directory: ./packages/e2e
+        run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps
+        working-directory: ./packages/e2e
+        timeout-minutes: 10
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - run: npx playwright install-deps
+        working-directory: ./packages/e2e
+        timeout-minutes: 10
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Run Playwright tests
+        working-directory: ./packages/e2e
+        run: npm run test
+
+  api-benchmark:
+    runs-on: *ubuntu
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node-and-install
       - name: Benchmark
         run: cd packages/terra-draw && npm run benchmark
         env:

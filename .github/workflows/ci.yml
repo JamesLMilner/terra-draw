@@ -11,39 +11,39 @@ on:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install Parent Folder
         run: npm ci
       - name: Run linting
         run: npm run lint
 
   unused:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install Parent Folder
         run: npm ci
       - name: Run unused code checking
         run: npm run unused
 
   storybook-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install Parent Folder
         run: npm ci
       - name: Build terra-draw
@@ -62,7 +62,7 @@ jobs:
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install Parent Folder
         run: npm ci
       - name: Build terra-draw
@@ -84,7 +84,7 @@ jobs:
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install Parent Folder
         run: npm ci
       - name: Ensure no package-lock.json changes
@@ -111,7 +111,7 @@ jobs:
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install Parent Folder
         run: npm ci
       - name: Build terra-draw
@@ -129,7 +129,7 @@ jobs:
     - uses: actions/checkout@v6
     - uses: actions/setup-node@v6
       with:
-        node-version: "24.x"
+        node-version: "26.x"
     - name: Install parent directory
       run: npm ci
     - name: Build terra-draw
@@ -169,7 +169,7 @@ jobs:
       - name: Use Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24.x"
+          node-version: "26.x"
       - name: Install Parent Folder
         run: npm ci
       - name: Benchmark

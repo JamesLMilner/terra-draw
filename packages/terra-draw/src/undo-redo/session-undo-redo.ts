@@ -1,5 +1,5 @@
 import { FeatureId } from "../extend";
-import { TerraDrawOnChangeContext } from "../common";
+import { SELECT_PROPERTIES, TerraDrawOnChangeContext } from "../common";
 import { GeoJSONStoreFeatures, TerraDraw } from "../terra-draw";
 import {
 	HistoryCause,
@@ -373,11 +373,28 @@ export class TerraDrawSessionUndoRedo implements TerraDrawSessionUndoRedoInterfa
 				this.draw.removeFeatures([id]);
 			}
 
-			this.ignoreProgrammaticCreate[id] = true;
-			delete this.deletedFeatureIds[id];
-			this.draw.addFeatures([snapshot]);
+			this.addSnapshotsDuringReplay([snapshot]);
 		} finally {
 			this.isReplayingHistory = false;
+		}
+	}
+
+	private addSnapshotsDuringReplay(snapshots: GeoJSONStoreFeatures[]) {
+		if (!this.draw) {
+			return;
+		}
+
+		for (const snapshot of snapshots) {
+			const id = snapshot.id as FeatureId;
+			this.ignoreProgrammaticCreate[id] = true;
+			delete this.deletedFeatureIds[id];
+		}
+		this.draw.addFeatures(snapshots);
+		for (const snapshot of snapshots) {
+			if (snapshot.properties[SELECT_PROPERTIES.SELECTED]) {
+				// Rebuild select mode state and handles for the restored geometry.
+				this.draw.selectFeature(snapshot.id as FeatureId);
+			}
 		}
 	}
 
@@ -443,17 +460,9 @@ export class TerraDrawSessionUndoRedo implements TerraDrawSessionUndoRedoInterfa
 				return false;
 			}
 
-			const snapshotsToRestore = entriesToRestore
-				.map((entry) => entry.snapshot)
-				.filter((snapshot) => snapshot !== undefined);
-
-			if (snapshotsToRestore.length > 0) {
-				entriesToRestore.forEach((entry) => {
-					this.ignoreProgrammaticCreate[entry.id] = true;
-					delete this.deletedFeatureIds[entry.id];
-				});
-				this.draw.addFeatures(snapshotsToRestore);
-			}
+			this.addSnapshotsDuringReplay(
+				entriesToRestore.map((entry) => entry.snapshot),
+			);
 
 			this.pushRedoStackEntry({
 				id: entriesToRestore[0].id,
@@ -486,9 +495,7 @@ export class TerraDrawSessionUndoRedo implements TerraDrawSessionUndoRedoInterfa
 				this.emitStackChange(HistoryChangeCause.Undo);
 				return false;
 			}
-			this.ignoreProgrammaticCreate[id] = true;
-			delete this.deletedFeatureIds[id];
-			this.draw.addFeatures([snapshotToRestore]);
+			this.addSnapshotsDuringReplay([snapshotToRestore]);
 
 			// Allow redo to re-delete the feature; do not change undo stack size here
 			this.pushRedoStackEntry({
@@ -557,16 +564,9 @@ export class TerraDrawSessionUndoRedo implements TerraDrawSessionUndoRedoInterfa
 				return false;
 			}
 
-			const snapshotsToCreate = entriesToCreate
-				.map((entry) => entry.snapshot)
-				.filter((restoredSnapshot) => restoredSnapshot !== undefined);
-
-			if (snapshotsToCreate.length > 0) {
-				entriesToCreate.forEach((entry) => {
-					this.ignoreProgrammaticCreate[entry.id] = true;
-				});
-				this.draw.addFeatures(snapshotsToCreate);
-			}
+			this.addSnapshotsDuringReplay(
+				entriesToCreate.map((entry) => entry.snapshot),
+			);
 
 			this.pushUndoStackEntry({
 				id: entriesToCreate[0].id,
@@ -623,8 +623,7 @@ export class TerraDrawSessionUndoRedo implements TerraDrawSessionUndoRedoInterfa
 			if (!initial) {
 				return false;
 			}
-			this.ignoreProgrammaticCreate[id] = true;
-			this.draw.addFeatures([initial]);
+			this.addSnapshotsDuringReplay([initial]);
 
 			// Restore the action into the history stacks
 			this.pushUndoStackEntry({ id, toIndex: 0, action: "single" });

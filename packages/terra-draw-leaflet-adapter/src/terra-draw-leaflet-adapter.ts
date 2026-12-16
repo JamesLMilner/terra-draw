@@ -8,7 +8,7 @@ import {
 	GeoJSONStoreFeatures,
 	TerraDrawExtend,
 } from "terra-draw";
-import L from "leaflet";
+import type L from "leaflet";
 
 const markerAnchorCoordinates: Record<string, [number, number]> = {
 	"top-left": [0, 0],
@@ -129,14 +129,14 @@ export class TerraDrawLeafletAdapter
 						markerAnchorCoordinates[markerAnchor ?? "bottom"];
 
 					// If a markerUrl is provided, use a divIcon to render the image
-					const icon = L.divIcon({
+					const icon = this._lib.divIcon({
 						className: "",
 						html: `<img src="${markerUrl}" style="width: ${markerWidth}px; height: ${markerHeight}px;" />`,
 						iconSize: [markerWidth, markerHeight],
 						iconAnchor: [markerWidth * anchorX, markerHeight * anchorY],
 					});
 
-					return L.marker(latlng, {
+					return this._lib.marker(latlng, {
 						icon,
 						pane: paneId,
 						interactive: false, // Removes mouse hover cursor styles

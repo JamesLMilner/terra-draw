@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.41.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.40.0...terra-draw@1.41.0) (2026-12-16)
+
+
+### chore
+
+* **terra-draw:** bump to last v5 typescript version, 5.9.2 (#997) ([](https://github.com/JamesLMilner/terra-draw/commit/70b83b8d7c22842356972e5f28dfae4282386289)), closes [#997](https://github.com/JamesLMilner/terra-draw/issues/997)
+* **terra-draw:** move to using allowScripts with npm (#1001) ([](https://github.com/JamesLMilner/terra-draw/commit/ff6ed71ae678b16ce64f0715be49527090af74df)), closes [#1001](https://github.com/JamesLMilner/terra-draw/issues/1001)
+* **terra-draw:** update all GitHub action versions (#1003) ([](https://github.com/JamesLMilner/terra-draw/commit/4055d70f7732136f0f24506833b9c0846af64966)), closes [#1003](https://github.com/JamesLMilner/terra-draw/issues/1003)
+* **terra-draw:** upgrade to eslint 10 (#999) ([](https://github.com/JamesLMilner/terra-draw/commit/2c91a9e07bb8d94284cb01c31e480a657692ab54)), closes [#999](https://github.com/JamesLMilner/terra-draw/issues/999)
+* **terra-draw:** use lint-staged to only lint and format changed files (#1000) ([](https://github.com/JamesLMilner/terra-draw/commit/3afa88e799c3897a2433e31748d578306a1726f0)), closes [#1000](https://github.com/JamesLMilner/terra-draw/issues/1000)
+* **terra-draw:** use storybook v11 (#1002) ([](https://github.com/JamesLMilner/terra-draw/commit/7740c2bd1f7038b4700b4da0f969ee136d70fabd)), closes [#1002](https://github.com/JamesLMilner/terra-draw/issues/1002)
+
+
+### fix
+
+* **terra-draw:** allow dragging a selected polygon that is inside another polygon (#984) ([](https://github.com/JamesLMilner/terra-draw/commit/bf82bece9bbee134db5e9ad10906ffb11ed2f9df)), closes [#984](https://github.com/JamesLMilner/terra-draw/issues/984)
+* **terra-draw:** handle zero length segments in nearest point lookup (#990) ([](https://github.com/JamesLMilner/terra-draw/commit/0fee54bd49b3c981e35c9e6963acfeddc3c0cf12)), closes [#990](https://github.com/JamesLMilner/terra-draw/issues/990)
+* **terra-draw:** stop getDecimalPlaces looping forever on values below 1e-308 (#988) ([](https://github.com/JamesLMilner/terra-draw/commit/9b90392118f3415f85bc1c52b3bddcece2460d1a)), closes [#988](https://github.com/JamesLMilner/terra-draw/issues/988) [#987](https://github.com/JamesLMilner/terra-draw/issues/987)
+
+
+### refactor
+
+* **terra-draw:** centralise how snapping is handled for different modes (#996) ([](https://github.com/JamesLMilner/terra-draw/commit/d40dab6c94316bc05045a0869a2f5e739b36a35f)), closes [#996](https://github.com/JamesLMilner/terra-draw/issues/996)
+
+
+### feat
+
+* **terra-draw:** add snapping rectangle mode (#994) ([](https://github.com/JamesLMilner/terra-draw/commit/a02d92b1446eaa1da7b0f511de5721d9b2cb73b3)), closes [#994](https://github.com/JamesLMilner/terra-draw/issues/994)
+* **terra-draw:** add support for snapping angle rectangle mode (#995) ([](https://github.com/JamesLMilner/terra-draw/commit/4a5b851ad4097137e66609b99bb29cb92df26f5d)), closes [#995](https://github.com/JamesLMilner/terra-draw/issues/995)
+
 ## [1.40.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.39.0...terra-draw@1.40.0) (2026-11-15)
 
 

@@ -3443,6 +3443,35 @@ describe("TerraDrawSelectMode", () => {
 			selectMode.onMouseMove(MockCursorEvent({ lng: 0, lat: 0 }));
 			expect(setCursor).toHaveBeenCalledWith("crosshair");
 		});
+
+		it("keeps custom cursors when other options are updated", () => {
+			selectMode = new TerraDrawSelectMode({
+				cursors: {
+					pointerOver: "grab",
+				},
+				flags: {
+					polygon: {
+						feature: {
+							draggable: true,
+						},
+					},
+				},
+			});
+
+			const mockConfig = MockModeConfig(selectMode.mode);
+			setCursor = mockConfig.setCursor;
+			store = mockConfig.store;
+			selectMode.register(mockConfig);
+
+			selectMode.updateOptions({ allowManualDeselection: false });
+
+			addPolygonFeature();
+			selectMode.onClick(MockCursorEvent({ lng: 50, lat: 50 }));
+
+			setCursor.mockClear();
+			selectMode.onMouseMove(MockCursorEvent({ lng: 50, lat: 50 }));
+			expect(setCursor).toHaveBeenCalledWith("grab");
+		});
 	});
 
 	describe("onSelect", () => {

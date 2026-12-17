@@ -228,8 +228,6 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 
 		if (isNonNullObject(options?.cursors)) {
 			this.cursors = { ...this.cursors, ...options.cursors };
-		} else {
-			this.cursors = defaultCursors;
 		}
 
 		// We want to have some defaults, but also allow key bindings

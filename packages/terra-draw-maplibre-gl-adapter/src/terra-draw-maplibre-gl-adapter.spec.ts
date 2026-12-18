@@ -1,7 +1,11 @@
 /**
  * @jest-environment jsdom
  */
-import { TerraDrawAdapterStyling, TerraDrawExtend } from "terra-draw";
+import {
+	GeoJSONStoreFeatures,
+	TerraDrawAdapterStyling,
+	TerraDrawExtend,
+} from "terra-draw";
 
 import { TextDecoder, TextEncoder } from "util";
 global.TextDecoder = TextDecoder as typeof global.TextDecoder;
@@ -479,6 +483,322 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 
 			// Force update because of the deletion
 			expect(map.getSource).toHaveBeenCalledTimes(9);
+		});
+
+		// Renders the given features through an adapter and returns the features that
+		// reached the GeoJSONSource, keyed by their id
+		const renderFeatures = (
+			map: Omit<ReturnType<typeof createMapLibreGLMap>, "getProjection"> & {
+				getProjection?: () => unknown;
+			},
+			created: GeoJSONStoreFeatures[],
+		) => {
+			const setData = jest.fn();
+			map.getSource = jest.fn(() => ({ setData })) as any;
+
+			const adapter = new TerraDrawMapLibreGLAdapter({
+				map: map as unknown as maplibregl.Map,
+			});
+
+			adapter.register(MockCallbacks());
+
+			adapter.render(
+				{
+					created,
+					updated: [],
+					unchanged: [],
+					deletedIds: [],
+				},
+				{
+					linestring: () => ({}) as TerraDrawAdapterStyling,
+					polygon: () => ({}) as TerraDrawAdapterStyling,
+				},
+			);
+
+			const rAFCalls = (requestAnimationFrame as jest.Mock).mock.calls;
+			rAFCalls[rAFCalls.length - 1][0]();
+
+			const rendered: Record<string, GeoJSONStoreFeatures> = {};
+			for (const [data] of setData.mock.calls) {
+				for (const feature of data.features) {
+					rendered[feature.id] = feature;
+				}
+			}
+
+			return rendered;
+		};
+
+		it("unwraps longitudes of lines and polygons crossing the antimeridian", () => {
+			jest.spyOn(window, "requestAnimationFrame");
+
+			const line: GeoJSONStoreFeatures = {
+				id: "1",
+				type: "Feature",
+				geometry: {
+					type: "LineString",
+					coordinates: [
+						[170, 0],
+						[-170, 0],
+					],
+				},
+				properties: { mode: "linestring" },
+			};
+
+			const polygon: GeoJSONStoreFeatures = {
+				id: "2",
+				type: "Feature",
+				geometry: {
+					type: "Polygon",
+					coordinates: [
+						[
+							[170, 0],
+							[-170, 0],
+							[-170, 10],
+							[170, 10],
+							[170, 0],
+						],
+					],
+				},
+				properties: { mode: "polygon" },
+			};
+
+			// The base map mock has no getProjection, matching a MapLibre v4 map or a
+			// Mercator map. The reporter draws a line with the mode's globe projection
+			// onto a Mercator map, so the unwrapping must not depend on the map's
+			// projection.
+			const rendered = renderFeatures(createMapLibreGLMap(), [line, polygon]);
+
+			// -170 becomes 190, so the segment spans 20 degrees instead of 340
+			expect(rendered["1"].geometry.coordinates).toEqual([
+				[170, 0],
+				[190, 0],
+			]);
+
+			expect(rendered["2"].geometry.coordinates).toEqual([
+				[
+					[170, 0],
+					[190, 0],
+					[190, 10],
+					[170, 10],
+					[170, 0],
+				],
+			]);
+
+			// The features coming out of the store are left alone
+			expect(line.geometry.coordinates).toEqual([
+				[170, 0],
+				[-170, 0],
+			]);
+			expect(polygon.geometry.coordinates).toEqual([
+				[
+					[170, 0],
+					[-170, 0],
+					[-170, 10],
+					[170, 10],
+					[170, 0],
+				],
+			]);
+		});
+
+		it("unwraps longitudes regardless of the map's projection", () => {
+			jest.spyOn(window, "requestAnimationFrame");
+
+			const makeLine = (): GeoJSONStoreFeatures => ({
+				id: "1",
+				type: "Feature",
+				geometry: {
+					type: "LineString",
+					coordinates: [
+						[170, 0],
+						[-170, 0],
+					],
+				},
+				properties: { mode: "linestring" },
+			});
+
+			// A Mercator map (MapLibre 5 default) still unwraps the crossing
+			const mercator = renderFeatures(
+				{
+					...createMapLibreGLMap(),
+					getProjection: () => ({ type: "mercator" }),
+				},
+				[makeLine()],
+			);
+
+			// A globe map unwraps too
+			const globe = renderFeatures(
+				{
+					...createMapLibreGLMap(),
+					getProjection: () => ({ type: "globe" }),
+				},
+				[makeLine()],
+			);
+
+			expect(mercator["1"].geometry.coordinates).toEqual([
+				[170, 0],
+				[190, 0],
+			]);
+			expect(globe["1"].geometry.coordinates).toEqual([
+				[170, 0],
+				[190, 0],
+			]);
+		});
+
+		it("unwraps polygon holes against the outer ring and shifts longitudes in both directions", () => {
+			jest.spyOn(window, "requestAnimationFrame");
+
+			const rendered = renderFeatures(createMapLibreGLMap(), [
+				{
+					id: "1",
+					type: "Feature",
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[-170, 0],
+							[170, 0],
+						],
+					},
+					properties: { mode: "linestring" },
+				},
+				{
+					id: "2",
+					type: "Feature",
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[170, 0],
+								[-170, 0],
+								[-170, 10],
+								[170, 10],
+								[170, 0],
+							],
+							[
+								[-175, 2],
+								[175, 2],
+								[175, 5],
+								[-175, 5],
+								[-175, 2],
+							],
+						],
+					},
+					properties: { mode: "polygon" },
+				},
+			]);
+
+			expect(rendered["1"].geometry.coordinates).toEqual([
+				[-170, 0],
+				[-190, 0],
+			]);
+
+			// The hole stays within the 170 to 190 range of the unwrapped outer ring
+			expect(rendered["2"].geometry.coordinates).toEqual([
+				[
+					[170, 0],
+					[190, 0],
+					[190, 10],
+					[170, 10],
+					[170, 0],
+				],
+				[
+					[185, 2],
+					[175, 2],
+					[175, 5],
+					[185, 5],
+					[185, 2],
+				],
+			]);
+		});
+
+		it("keeps a polygon that no longer closes once unwrapped, such as one circling a pole", () => {
+			jest.spyOn(window, "requestAnimationFrame");
+
+			const rendered = renderFeatures(createMapLibreGLMap(), [
+				{
+					id: "1",
+					type: "Feature",
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[0, 85],
+								[90, 85],
+								[-180, 85],
+								[-90, 85],
+								[0, 85],
+							],
+						],
+					},
+					properties: { mode: "polygon" },
+				},
+			]);
+
+			expect(rendered["1"].geometry.coordinates).toEqual([
+				[
+					[0, 85],
+					[90, 85],
+					[-180, 85],
+					[-90, 85],
+					[0, 85],
+				],
+			]);
+		});
+
+		it("passes geometry without coordinates through unchanged", () => {
+			jest.spyOn(window, "requestAnimationFrame");
+
+			const rendered = renderFeatures(createMapLibreGLMap(), [
+				{
+					id: "1",
+					type: "Feature",
+					geometry: { type: "LineString", coordinates: [] },
+					properties: { mode: "linestring" },
+				},
+				{
+					id: "2",
+					type: "Feature",
+					geometry: { type: "Polygon", coordinates: [] },
+					properties: { mode: "polygon" },
+				},
+				{
+					id: "3",
+					type: "Feature",
+					geometry: { type: "Polygon", coordinates: [[]] },
+					properties: { mode: "polygon" },
+				},
+				{
+					id: "4",
+					type: "Feature",
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[170, 0],
+								[-170, 0],
+								[-170, 10],
+								[170, 10],
+								[170, 0],
+							],
+							[],
+						],
+					},
+					properties: { mode: "polygon" },
+				},
+			]);
+
+			expect(rendered["1"].geometry.coordinates).toEqual([]);
+			expect(rendered["2"].geometry.coordinates).toEqual([]);
+			expect(rendered["3"].geometry.coordinates).toEqual([[]]);
+			expect(rendered["4"].geometry.coordinates).toEqual([
+				[
+					[170, 0],
+					[190, 0],
+					[190, 10],
+					[170, 10],
+					[170, 0],
+				],
+				[],
+			]);
 		});
 
 		it("does not attempt to update after adapter is unregistered", () => {

@@ -16,7 +16,38 @@ import {
 	type Map as MaplibreMap,
 	type PointLike,
 } from "maplibre-gl";
-import { Feature, LineString, Point, Polygon } from "geojson";
+import { Feature, LineString, Point, Polygon, Position } from "geojson";
+
+// Shift longitudes by 360 where needed so that no segment spans more than 180
+// degrees, e.g. [170, 0], [-170, 0] becomes [170, 0], [190, 0]. The store keeps
+// longitudes in -180..180, so without this MapLibre draws antimeridian crossings
+// the long way round the world on both globe and Mercator maps.
+function unwrapLongitudes(
+	coordinates: Position[],
+	referenceLng?: number,
+): Position[] {
+	if (coordinates.length === 0) return coordinates;
+	let previousLng = referenceLng ?? coordinates[0][0];
+	return coordinates.map((coordinate) => {
+		let lng = coordinate[0];
+		while (lng - previousLng > 180) lng -= 360;
+		while (lng - previousLng < -180) lng += 360;
+		previousLng = lng;
+		return lng === coordinate[0] ? coordinate : [lng, ...coordinate.slice(1)];
+	});
+}
+
+// Every ring is unwrapped against the outer ring's first longitude so holes stay inside.
+// A ring that no longer closes (e.g. one circling a pole) keeps its original coordinates.
+function unwrapPolygon(rings: Position[][]): Position[][] {
+	if (rings.length === 0 || rings[0].length === 0) return rings;
+	const referenceLng = rings[0][0][0];
+	const unwrapped = rings.map((ring) => unwrapLongitudes(ring, referenceLng));
+	const closed = unwrapped.every(
+		(ring) => ring.length === 0 || ring[0][0] === ring[ring.length - 1][0],
+	);
+	return closed ? unwrapped : rings;
+}
 
 export class TerraDrawMapLibreGLAdapter<MapType>
 	extends TerraDrawExtend.TerraDrawBaseAdapter
@@ -538,7 +569,13 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						.lineStringOpacity;
 					properties.lineStringOpacity =
 						lineStringOpacity === undefined ? 1 : lineStringOpacity;
-					linestrings.push(feature);
+					linestrings.push({
+						...feature,
+						geometry: {
+							type: "LineString",
+							coordinates: unwrapLongitudes(feature.geometry.coordinates),
+						},
+					});
 				} else if (feature.geometry.type === "Polygon") {
 					const polygonOutlineOpacity = (
 						styles as { polygonOutlineOpacity?: number }
@@ -550,7 +587,13 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
 					properties.polygonOutlineColor = styles.polygonOutlineColor;
 					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
-					polygons.push(feature);
+					polygons.push({
+						...feature,
+						geometry: {
+							type: "Polygon",
+							coordinates: unwrapPolygon(feature.geometry.coordinates),
+						},
+					});
 				}
 			}
 

@@ -16,7 +16,50 @@ import {
 	type Map as MaplibreMap,
 	type PointLike,
 } from "maplibre-gl";
-import { Feature, LineString, Point, Polygon } from "geojson";
+import { Feature, LineString, Point, Polygon, Position } from "geojson";
+
+// Shift longitudes by 360 where needed so that no segment spans more than 180
+// degrees, e.g. [170, 0], [-170, 0] becomes [170, 0], [190, 0]. The store keeps
+// longitudes in -180..180, so on a globe MapLibre draws antimeridian crossings
+// the long way round the world. Only used on globe projections: coordinates alone
+// cannot tell a crossing from a shape wider than 180 degrees.
+function unwrapLongitudes(
+	coordinates: Position[],
+	referenceLng?: number,
+): Position[] {
+	if (coordinates.length === 0) return coordinates;
+	let previousLng = referenceLng ?? coordinates[0][0];
+	return coordinates.map((coordinate) => {
+		let lng = coordinate[0];
+		while (lng - previousLng > 180) lng -= 360;
+		while (lng - previousLng < -180) lng += 360;
+		previousLng = lng;
+		return lng === coordinate[0] ? coordinate : [lng, ...coordinate.slice(1)];
+	});
+}
+
+// The outer ring is unwrapped from its first vertex. Each hole is then moved to the
+// copy of its first longitude inside [west, west + 360), where west is the outer
+// ring's westmost longitude, so a hole stays inside an outer ring wider than 180
+// degrees. A ring that no longer closes (e.g. one circling a pole) keeps its original
+// coordinates.
+function unwrapPolygon(rings: Position[][]): Position[][] {
+	if (rings.length === 0 || rings[0].length === 0) return rings;
+	const outer = unwrapLongitudes(rings[0]);
+	const west = outer.reduce((min, [lng]) => Math.min(min, lng), Infinity);
+	const holes = rings.slice(1).map((ring) => {
+		if (ring.length === 0) return ring;
+		let referenceLng = ring[0][0];
+		while (referenceLng < west) referenceLng += 360;
+		while (referenceLng - 360 >= west) referenceLng -= 360;
+		return unwrapLongitudes(ring, referenceLng);
+	});
+	const unwrapped = [outer, ...holes];
+	const closed = unwrapped.every(
+		(ring) => ring.length === 0 || ring[0][0] === ring[ring.length - 1][0],
+	);
+	return closed ? unwrapped : rings;
+}
 
 export class TerraDrawMapLibreGLAdapter<MapType>
 	extends TerraDrawExtend.TerraDrawBaseAdapter
@@ -139,6 +182,13 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		if (a1 !== a2) return a1 > a2;
 		if (b1 !== b2) return b1 > b2;
 		return c1 >= c2;
+	}
+
+	// Antimeridian unwrapping is only applied on globe projections. Mercator maps draw
+	// the stored coordinates as they are, as before the unwrapping was added. MapLibre 4
+	// has no getProjection, so it is treated as Mercator.
+	private isGlobeProjection(): boolean {
+		return this._map.getProjection?.()?.type === "globe";
 	}
 
 	private _addGeoJSONSource(id: string, features: Feature[]) {
@@ -460,6 +510,7 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 			const points = [];
 			const linestrings = [];
 			const polygons = [];
+			const unwrap = this.isGlobeProjection();
 
 			for (let i = 0; i < features.length; i++) {
 				const feature = features[i];
@@ -538,7 +589,15 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						.lineStringOpacity;
 					properties.lineStringOpacity =
 						lineStringOpacity === undefined ? 1 : lineStringOpacity;
-					linestrings.push(feature);
+					linestrings.push({
+						...feature,
+						geometry: {
+							type: "LineString",
+							coordinates: unwrap
+								? unwrapLongitudes(feature.geometry.coordinates)
+								: feature.geometry.coordinates,
+						},
+					});
 				} else if (feature.geometry.type === "Polygon") {
 					const polygonOutlineOpacity = (
 						styles as { polygonOutlineOpacity?: number }
@@ -550,7 +609,15 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
 					properties.polygonOutlineColor = styles.polygonOutlineColor;
 					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
-					polygons.push(feature);
+					polygons.push({
+						...feature,
+						geometry: {
+							type: "Polygon",
+							coordinates: unwrap
+								? unwrapPolygon(feature.geometry.coordinates)
+								: feature.geometry.coordinates,
+						},
+					});
 				}
 			}
 

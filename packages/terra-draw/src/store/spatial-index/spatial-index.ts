@@ -21,9 +21,6 @@ export class SpatialIndex {
 	}
 
 	private toBBox(feature: GeoJSONStoreFeatures) {
-		const longitudes: number[] = [];
-		const latitudes: number[] = [];
-
 		let coordinates: Position[];
 		if (feature.geometry.type === "Polygon") {
 			coordinates = feature.geometry.coordinates[0];
@@ -35,15 +32,37 @@ export class SpatialIndex {
 			throw new Error("Not a valid feature to turn into a bounding box");
 		}
 
-		for (let i = 0; i < coordinates.length; i++) {
-			latitudes.push(coordinates[i][1]);
-			longitudes.push(coordinates[i][0]);
-		}
+		let minLat = Infinity;
+		let maxLat = -Infinity;
+		let minLng = Infinity;
+		let maxLng = -Infinity;
 
-		const minLat = Math.min(...latitudes);
-		const maxLat = Math.max(...latitudes);
-		const minLng = Math.min(...longitudes);
-		const maxLng = Math.max(...longitudes);
+		for (let i = 0; i < coordinates.length; i++) {
+			const longitude = coordinates[i][0];
+			const latitude = coordinates[i][1];
+
+			if (longitude < minLng) {
+				minLng = longitude;
+			}
+			if (longitude > maxLng) {
+				maxLng = longitude;
+			}
+			if (Number.isNaN(longitude)) {
+				minLng = longitude;
+				maxLng = longitude;
+			}
+
+			if (latitude < minLat) {
+				minLat = latitude;
+			}
+			if (latitude > maxLat) {
+				maxLat = latitude;
+			}
+			if (Number.isNaN(latitude)) {
+				minLat = latitude;
+				maxLat = latitude;
+			}
+		}
 
 		return {
 			minX: minLng,
@@ -90,7 +109,7 @@ export class SpatialIndex {
 			throw new Error(`${featureId} not inserted into the spatial index`);
 		}
 
-		this.tree.remove(node);
+		this.tree.removeOne(node);
 	}
 
 	clear(): void {

@@ -528,7 +528,17 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 			return rendered;
 		};
 
-		it("unwraps longitudes of lines and polygons crossing the antimeridian", () => {
+		const globeMap = () => ({
+			...createMapLibreGLMap(),
+			getProjection: () => ({ type: "globe" }),
+		});
+
+		const mercatorMap = () => ({
+			...createMapLibreGLMap(),
+			getProjection: () => ({ type: "mercator" }),
+		});
+
+		it("unwraps longitudes of lines and polygons crossing the antimeridian on a globe", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 
 			const line: GeoJSONStoreFeatures = {
@@ -562,11 +572,8 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 				properties: { mode: "polygon" },
 			};
 
-			// The base map mock has no getProjection, matching a MapLibre v4 map or a
-			// Mercator map. The reporter draws a line with the mode's globe projection
-			// onto a Mercator map, so the unwrapping must not depend on the map's
-			// projection.
-			const rendered = renderFeatures(createMapLibreGLMap(), [line, polygon]);
+			// On a globe MapLibre draws the stored -180..180 coordinates the long way round
+			const rendered = renderFeatures(globeMap(), [line, polygon]);
 
 			// -170 becomes 190, so the segment spans 20 degrees instead of 340
 			expect(rendered["1"].geometry.coordinates).toEqual([
@@ -600,54 +607,85 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 			]);
 		});
 
-		it("unwraps longitudes regardless of the map's projection", () => {
+		it("leaves lines and polygons wider than 180 degrees where they are on a Mercator map", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 
-			const makeLine = (): GeoJSONStoreFeatures => ({
-				id: "1",
-				type: "Feature",
-				geometry: {
-					type: "LineString",
-					coordinates: [
-						[170, 0],
-						[-170, 0],
+			const makeFeatures = (): GeoJSONStoreFeatures[] => [
+				{
+					id: "1",
+					type: "Feature",
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[-100, 0],
+							[100, 0],
+						],
+					},
+					properties: { mode: "linestring" },
+				},
+				{
+					id: "2",
+					type: "Feature",
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[-100, -40],
+								[100, -40],
+								[100, 40],
+								[-100, 40],
+								[-100, -40],
+							],
+						],
+					},
+					properties: { mode: "polygon" },
+				},
+				{
+					id: "3",
+					type: "Feature",
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[170, 0],
+							[-170, 0],
+						],
+					},
+					properties: { mode: "linestring" },
+				},
+			];
+
+			const mercator = renderFeatures(mercatorMap(), makeFeatures());
+			// MapLibre 4 has no getProjection and is treated as Mercator
+			const noProjection = renderFeatures(
+				createMapLibreGLMap(),
+				makeFeatures(),
+			);
+
+			for (const rendered of [mercator, noProjection]) {
+				expect(rendered["1"].geometry.coordinates).toEqual([
+					[-100, 0],
+					[100, 0],
+				]);
+				expect(rendered["2"].geometry.coordinates).toEqual([
+					[
+						[-100, -40],
+						[100, -40],
+						[100, 40],
+						[-100, 40],
+						[-100, -40],
 					],
-				},
-				properties: { mode: "linestring" },
-			});
-
-			// A Mercator map (MapLibre 5 default) still unwraps the crossing
-			const mercator = renderFeatures(
-				{
-					...createMapLibreGLMap(),
-					getProjection: () => ({ type: "mercator" }),
-				},
-				[makeLine()],
-			);
-
-			// A globe map unwraps too
-			const globe = renderFeatures(
-				{
-					...createMapLibreGLMap(),
-					getProjection: () => ({ type: "globe" }),
-				},
-				[makeLine()],
-			);
-
-			expect(mercator["1"].geometry.coordinates).toEqual([
-				[170, 0],
-				[190, 0],
-			]);
-			expect(globe["1"].geometry.coordinates).toEqual([
-				[170, 0],
-				[190, 0],
-			]);
+				]);
+				expect(rendered["3"].geometry.coordinates).toEqual([
+					[170, 0],
+					[-170, 0],
+				]);
+			}
 		});
 
 		it("unwraps polygon holes against the outer ring and shifts longitudes in both directions", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 
-			const rendered = renderFeatures(createMapLibreGLMap(), [
+			const rendered = renderFeatures(globeMap(), [
 				{
 					id: "1",
 					type: "Feature",
@@ -710,10 +748,66 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 			]);
 		});
 
+		it("keeps a hole far from the first vertex inside an outer ring wider than 180 degrees on a globe", () => {
+			jest.spyOn(window, "requestAnimationFrame");
+
+			// The outer ring spans -150 to 150 without crossing the antimeridian. Its first
+			// vertex is at -150, so a hole at 60 to 80 is 210 degrees away from it.
+			const rendered = renderFeatures(globeMap(), [
+				{
+					id: "1",
+					type: "Feature",
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[-150, -40],
+								[0, -40],
+								[150, -40],
+								[150, 40],
+								[0, 40],
+								[-150, 40],
+								[-150, -40],
+							],
+							[
+								[60, 10],
+								[80, 10],
+								[80, 20],
+								[60, 20],
+								[60, 10],
+							],
+						],
+					},
+					properties: { mode: "polygon" },
+				},
+			]);
+
+			// Nothing crosses the antimeridian, so neither ring moves. Placing the hole
+			// relative to the first vertex would have moved it to -300 to -280.
+			expect(rendered["1"].geometry.coordinates).toEqual([
+				[
+					[-150, -40],
+					[0, -40],
+					[150, -40],
+					[150, 40],
+					[0, 40],
+					[-150, 40],
+					[-150, -40],
+				],
+				[
+					[60, 10],
+					[80, 10],
+					[80, 20],
+					[60, 20],
+					[60, 10],
+				],
+			]);
+		});
+
 		it("keeps a polygon that no longer closes once unwrapped, such as one circling a pole", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 
-			const rendered = renderFeatures(createMapLibreGLMap(), [
+			const rendered = renderFeatures(globeMap(), [
 				{
 					id: "1",
 					type: "Feature",
@@ -747,7 +841,7 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 		it("passes geometry without coordinates through unchanged", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 
-			const rendered = renderFeatures(createMapLibreGLMap(), [
+			const rendered = renderFeatures(globeMap(), [
 				{
 					id: "1",
 					type: "Feature",

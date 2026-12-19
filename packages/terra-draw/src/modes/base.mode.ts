@@ -101,11 +101,14 @@ export abstract class TerraDrawBaseDrawMode<Styling extends CustomStyling> {
 			throw new Error("Styling must be an object");
 		}
 
+		// Store the new styles before notifying, so that anything rendering in
+		// response to the change (e.g. the adapter) reads the new styles
+		this._styles = styling;
+
 		// Note: This may not be initialised yet as styles can be set/changed pre-registration
 		if (this.onStyleChange) {
 			this.onStyleChange([], "styling");
 		}
-		this._styles = styling;
 	}
 
 	protected pointerEvents: PointerEvents = DefaultPointerEvents;

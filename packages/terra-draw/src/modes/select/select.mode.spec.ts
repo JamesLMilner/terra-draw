@@ -3381,6 +3381,35 @@ describe("TerraDrawSelectMode", () => {
 			expect(setCursor).toHaveBeenCalledWith("wait");
 		});
 
+		it("preserves custom cursors when options are updated without cursors", () => {
+			selectMode = new TerraDrawSelectMode({
+				cursors: {
+					pointerOverFeature: "grab",
+				},
+				flags: {
+					polygon: {
+						feature: {
+							draggable: true,
+						},
+					},
+				},
+			});
+
+			const mockConfig = MockModeConfig(selectMode.mode);
+			setCursor = mockConfig.setCursor;
+			store = mockConfig.store;
+			selectMode.register(mockConfig);
+
+			addPolygonFeature();
+			selectMode.onClick(MockCursorEvent({ lng: 50, lat: 50 }));
+			selectMode.updateOptions({ allowManualSelection: false });
+
+			setCursor.mockClear();
+			selectMode.onMouseMove(MockCursorEvent({ lng: 50, lat: 50 }));
+
+			expect(setCursor).toHaveBeenCalledWith("grab");
+		});
+
 		it("falls back to pointerOver for feature, coordinate and resize handle", () => {
 			selectMode = new TerraDrawSelectMode({
 				cursors: {
@@ -3442,6 +3471,35 @@ describe("TerraDrawSelectMode", () => {
 			setCursor.mockClear();
 			selectMode.onMouseMove(MockCursorEvent({ lng: 0, lat: 0 }));
 			expect(setCursor).toHaveBeenCalledWith("crosshair");
+		});
+
+		it("keeps custom cursors when other options are updated", () => {
+			selectMode = new TerraDrawSelectMode({
+				cursors: {
+					pointerOver: "grab",
+				},
+				flags: {
+					polygon: {
+						feature: {
+							draggable: true,
+						},
+					},
+				},
+			});
+
+			const mockConfig = MockModeConfig(selectMode.mode);
+			setCursor = mockConfig.setCursor;
+			store = mockConfig.store;
+			selectMode.register(mockConfig);
+
+			selectMode.updateOptions({ allowManualDeselection: false });
+
+			addPolygonFeature();
+			selectMode.onClick(MockCursorEvent({ lng: 50, lat: 50 }));
+
+			setCursor.mockClear();
+			selectMode.onMouseMove(MockCursorEvent({ lng: 50, lat: 50 }));
+			expect(setCursor).toHaveBeenCalledWith("grab");
 		});
 	});
 

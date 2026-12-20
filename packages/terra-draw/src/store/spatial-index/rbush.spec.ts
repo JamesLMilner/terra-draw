@@ -118,4 +118,52 @@ describe("RBush", () => {
 			tree.insert(datum);
 		});
 	});
+
+	it("remove stops after removing the matching item", () => {
+		const items = Array.from({ length: 1_000 }, (_, i) =>
+			arrToBBox([i, i, i, i]),
+		);
+		const tree = new RBush(4);
+		tree.load(items);
+
+		tree.remove(items[500]);
+
+		const results = tree.search(arrToBBox([-1, -1, 1_001, 1_001]));
+		expect(results).toHaveLength(items.length - 1);
+		expect(results).not.toContain(items[500]);
+	});
+
+	it("remove preserves baseline behavior for duplicate references in one leaf", () => {
+		const item = arrToBBox([1, 1, 1, 1]);
+		const tree = new RBush(4);
+		tree.insert(item);
+		tree.insert(item);
+
+		tree.remove(item);
+
+		expect(tree.search(item)).toEqual([]);
+	});
+
+	it("removeOne removes only one matching duplicate", () => {
+		const item = arrToBBox([1, 1, 1, 1]);
+		const tree = new RBush(4);
+		tree.insert(item);
+		tree.insert(item);
+
+		tree.removeOne(item);
+
+		expect(tree.search(item)).toEqual([item]);
+	});
+
+	it("remove preserves duplicate-reference behavior across leaves", () => {
+		const item = arrToBBox([1, 1, 1, 1]);
+		const tree = new RBush(4);
+		for (let i = 0; i < 20; i++) {
+			tree.insert(item);
+		}
+
+		tree.remove(item);
+
+		expect(tree.search(item)).toHaveLength(9);
+	});
 });

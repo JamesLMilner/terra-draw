@@ -684,6 +684,40 @@ describe("Terra Draw", () => {
 			expect(onChange).toHaveBeenCalledTimes(1);
 			expect(onStyleChange).toHaveBeenCalledTimes(1);
 		});
+
+		it("renders the style change with the new styles", () => {
+			const draw = new TerraDraw({
+				adapter,
+				modes: [new TerraDrawPointMode()],
+			});
+
+			draw.start();
+
+			const [{ id }] = draw.addFeatures([
+				{
+					type: "Feature",
+					geometry: { type: "Point", coordinates: [0, 0] },
+					properties: { mode: "point" },
+				},
+			]);
+
+			// Adapters can style features straight away when render is called,
+			// so the new styles need to be in place by then
+			const renderedColors: string[] = [];
+			jest.spyOn(adapter, "render").mockImplementation((changes, styling) => {
+				changes.unchanged
+					.filter((feature) => feature.id === id)
+					.forEach((feature) => {
+						renderedColors.push(styling.point(feature).pointColor);
+					});
+			});
+
+			draw.updateModeOptions<typeof TerraDrawPointMode>("point", {
+				styles: { pointColor: "#ff0000" },
+			});
+
+			expect(renderedColors).toEqual(["#ff0000"]);
+		});
 	});
 
 	describe("selectFeature", () => {

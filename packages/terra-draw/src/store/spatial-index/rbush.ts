@@ -19,6 +19,13 @@ function calcBBox(node: Node, toBBox: (node: Node) => any) {
 	distBBox(node, 0, node.children.length, toBBox, node);
 }
 
+function compareNodeMinX(a: Node, b: Node) {
+	return a.minX - b.minX;
+}
+function compareNodeMinY(a: Node, b: Node) {
+	return a.minY - b.minY;
+}
+
 // min bounding rectangle of node children from k to p-1
 function distBBox(
 	node: Node,
@@ -47,13 +54,6 @@ function extend(a: Node, b: Node) {
 	a.maxX = Math.max(a.maxX, b.maxX);
 	a.maxY = Math.max(a.maxY, b.maxY);
 	return a;
-}
-
-function compareNodeMinX(a: Node, b: Node) {
-	return a.minX - b.minX;
-}
-function compareNodeMinY(a: Node, b: Node) {
-	return a.minY - b.minY;
 }
 
 function bboxArea(a: Node) {
@@ -237,6 +237,14 @@ export class RBush {
 	}
 
 	remove(item: Node): void {
+		this.removeItem(item, false);
+	}
+
+	removeOne(item: Node): void {
+		this.removeItem(item, true);
+	}
+
+	private removeItem(item: Node, stopAfterFirst: boolean): void {
 		let node: Node | null = this.data;
 		const bbox = this.toBBox(item);
 		const path = [];
@@ -255,9 +263,8 @@ export class RBush {
 				goingUp = true;
 			}
 
-			if (node.leaf) {
+			if (node.leaf && (!stopAfterFirst || contains(node, bbox))) {
 				// check current node
-
 				const index = node.children.indexOf(item);
 
 				if (index !== -1) {
@@ -265,6 +272,9 @@ export class RBush {
 					node.children.splice(index, 1);
 					path.push(node);
 					this._condense(path);
+					if (stopAfterFirst) {
+						return;
+					}
 				}
 			}
 

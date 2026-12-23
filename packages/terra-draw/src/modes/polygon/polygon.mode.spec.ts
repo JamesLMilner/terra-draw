@@ -1105,6 +1105,110 @@ describe("TerraDrawPolygonMode", () => {
 			});
 		});
 
+		describe("with closingPoints set to start", () => {
+			let mockConfig: ReturnType<typeof MockModeConfig>;
+
+			beforeEach(() => {
+				polygonMode = new TerraDrawPolygonMode({ closingPoints: "start" });
+				mockConfig = MockModeConfig(polygonMode.mode);
+				store = mockConfig.store;
+				polygonMode.register(mockConfig);
+				polygonMode.start();
+
+				polygonMode.onClick(MockCursorEvent({ lng: 0, lat: 0 }));
+				polygonMode.onMouseMove(MockCursorEvent({ lng: 5, lat: 0 }));
+				polygonMode.onClick(MockCursorEvent({ lng: 5, lat: 0 }));
+				polygonMode.onMouseMove(MockCursorEvent({ lng: 5, lat: 5 }));
+				polygonMode.onClick(MockCursorEvent({ lng: 5, lat: 5 }));
+			});
+
+			const getClosingPoints = () =>
+				store
+					.copyAll()
+					.filter(
+						({ properties }) => properties[COMMON_PROPERTIES.CLOSING_POINT],
+					)
+					.map(({ geometry }) => geometry.coordinates);
+
+			it("only creates a closing point for the first coordinate", () => {
+				expect(getClosingPoints()).toStrictEqual([[0, 0]]);
+			});
+
+			it("adds a coordinate when clicking near the previous one", () => {
+				// 20px away, inside the default pointer distance of 40px
+				const nearPrevious = MockCursorEvent({ lng: 4.5, lat: 5 });
+
+				mockConfig.setCursor.mockClear();
+				polygonMode.onMouseMove(nearPrevious);
+				expect(mockConfig.setCursor).not.toHaveBeenCalledWith("pointer");
+
+				polygonMode.onClick(nearPrevious);
+
+				expect(mockConfig.onFinish).not.toHaveBeenCalled();
+				expect(store.copyAll()[0].geometry.coordinates[0]).toStrictEqual([
+					[0, 0],
+					[5, 0],
+					[5, 5],
+					[4.5, 5],
+					[4.5, 5],
+					[0, 0],
+				]);
+				expect(getClosingPoints()).toStrictEqual([[0, 0]]);
+			});
+
+			it("does not add a coordinate when clicking the previous one again", () => {
+				const before = store.copyAll()[0].geometry.coordinates;
+
+				polygonMode.onClick(MockCursorEvent({ lng: 5, lat: 5 }));
+
+				expect(mockConfig.onFinish).not.toHaveBeenCalled();
+				expect(store.copyAll()[0].geometry.coordinates).toStrictEqual(before);
+			});
+
+			it("closes when clicking near the first coordinate", () => {
+				const nearFirst = MockCursorEvent({ lng: 0.5, lat: 0 });
+
+				mockConfig.setCursor.mockClear();
+				polygonMode.onMouseMove(nearFirst);
+				expect(mockConfig.setCursor).toHaveBeenCalledWith("pointer");
+
+				polygonMode.onClick(nearFirst);
+
+				expect(mockConfig.onFinish).toHaveBeenCalledTimes(1);
+				const features = store.copyAll();
+				expect(features.length).toBe(1);
+				expect(features[0].geometry.coordinates[0]).toStrictEqual([
+					[0, 0],
+					[5, 0],
+					[5, 5],
+					[0, 0],
+				]);
+			});
+
+			it("keeps a single closing point through undo and redo", () => {
+				polygonMode.undo();
+				expect(getClosingPoints()).toStrictEqual([]);
+
+				polygonMode.redo();
+				expect(getClosingPoints()).toStrictEqual([[0, 0]]);
+			});
+		});
+
+		it("closes when clicking near the previous coordinate if updateOptions restores the default", () => {
+			polygonMode = new TerraDrawPolygonMode({ closingPoints: "start" });
+			polygonMode.updateOptions({ closingPoints: "start-and-previous" });
+			const mockConfig = MockModeConfig(polygonMode.mode);
+			polygonMode.register(mockConfig);
+			polygonMode.start();
+
+			polygonMode.onClick(MockCursorEvent({ lng: 0, lat: 0 }));
+			polygonMode.onClick(MockCursorEvent({ lng: 5, lat: 0 }));
+			polygonMode.onClick(MockCursorEvent({ lng: 5, lat: 5 }));
+			polygonMode.onClick(MockCursorEvent({ lng: 4.5, lat: 5 }));
+
+			expect(mockConfig.onFinish).toHaveBeenCalledTimes(1);
+		});
+
 		it("closing points respect custom mode name", () => {
 			polygonMode = new TerraDrawPolygonMode({
 				modeName: "custom-polygon",

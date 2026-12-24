@@ -34,7 +34,14 @@ function destination(
 			Math.sin(bearingRad) * Math.sin(radians) * Math.cos(latitude1),
 			Math.cos(radians) - Math.sin(latitude1) * Math.sin(latitude2),
 		);
-	const lng = radiansToDegrees(longitude2);
+	let lng = radiansToDegrees(longitude2);
+	// Normalise longitude to (-180, 180] so coordinates stay valid when the
+	// great-circle path crosses the antimeridian (e.g. drawing a circle whose
+	// centre is near ±180°). Mirrors the normalisation already applied in
+	// rhumbDestination.
+	if (lng > 180 || lng < -180) {
+		lng = ((lng + 540) % 360) - 180;
+	}
 	const lat = radiansToDegrees(latitude2);
 
 	return [lng, lat];

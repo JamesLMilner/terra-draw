@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { mergeConfig } from "vite";
 import dotenv from "dotenv";
 
 dotenv.config({ quiet: true });
@@ -26,15 +24,8 @@ const config = {
 		disableTelemetry: true,
 	},
 	viteFinal: async (config: any) => {
-		return mergeConfig(config, {
-			// Resolve the adapters' peer import to the same local source as the stories.
-			resolve: {
-				alias: {
-					"terra-draw": fileURLToPath(
-						new URL("../../terra-draw/src/terra-draw.ts", import.meta.url),
-					),
-				},
-			},
+		return {
+			...config,
 			define: {
 				"import.meta.env.MAPBOX_ACCESS_TOKEN": JSON.stringify(
 					process.env.MAPBOX_ACCESS_TOKEN,
@@ -43,7 +34,7 @@ const config = {
 					process.env.GOOGLE_API_KEY,
 				),
 			},
-		});
+		};
 	},
 };
 

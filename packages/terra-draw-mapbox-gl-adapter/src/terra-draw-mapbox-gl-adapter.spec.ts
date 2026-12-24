@@ -2,7 +2,12 @@
  * @jest-environment jsdom
  */
 import { TerraDrawMapboxGLAdapter } from "./terra-draw-mapbox-gl-adapter";
-import { TerraDrawAdapterStyling, TerraDrawExtend } from "terra-draw";
+import {
+	GeoJSONStoreFeatures,
+	TerraDrawChanges,
+	TerraDrawAdapterStyling,
+	TerraDrawExtend,
+} from "terra-draw";
 
 describe("TerraDrawMapboxGLAdapter", () => {
 	const createMapboxGLMap = () => {
@@ -269,6 +274,76 @@ describe("TerraDrawMapboxGLAdapter", () => {
 	});
 
 	describe("render", () => {
+		it("batches direct calls and only restyles dirty features in the affected source", () => {
+			const request = jest
+				.spyOn(window, "requestAnimationFrame")
+				.mockReturnValue(0);
+			const map = createMapboxGLMap();
+			const setData = jest.fn();
+			(map.getSource as jest.Mock).mockReturnValue({ setData });
+			const adapter = new TerraDrawMapboxGLAdapter({
+				map: map as mapboxgl.Map,
+			});
+			adapter.register(MockCallbacks());
+			const point = (id: number, x: number): GeoJSONStoreFeatures => ({
+				type: "Feature",
+				id,
+				properties: { mode: "point" },
+				geometry: { type: "Point", coordinates: [x, 0] },
+			});
+			const style = jest.fn(TerraDrawExtend.getDefaultStyling);
+			const render = (change: Partial<TerraDrawChanges>) =>
+				adapter.render(
+					{
+						created: [],
+						updated: [],
+						deletedIds: [],
+						unchanged: [],
+						...change,
+					},
+					{ point: style },
+				);
+			const original = point(0, 1);
+			render({ created: [original, point(1, 2)] });
+			render({ updated: [point(1, 3)] });
+			render({ created: [point(2, 4)] });
+			render({ updated: [point(2, 5)] });
+			render({ deletedIds: [2] });
+			expect(request).toHaveBeenCalledTimes(1);
+			request.mock.calls[0][0](0);
+			expect(style).toHaveBeenCalledTimes(2);
+			expect(original.properties).toEqual({ mode: "point" });
+			expect(setData).toHaveBeenCalledTimes(1);
+			expect(setData.mock.calls[0][0].features).toMatchObject([
+				original,
+				point(1, 3),
+			]);
+
+			style.mockClear();
+			render({ updated: [point(1, 4)] });
+			render({ updated: [point(1, 5)] });
+			request.mock.calls[1][0](16);
+			expect(style).toHaveBeenCalledTimes(1);
+			expect(setData).toHaveBeenCalledTimes(2);
+			expect(setData.mock.calls[1][0].features).toMatchObject([
+				original,
+				point(1, 5),
+			]);
+
+			render({ deletedIds: [0] });
+			request.mock.calls[2][0](32);
+			expect(style).toHaveBeenCalledTimes(1);
+			expect(setData).toHaveBeenCalledTimes(3);
+			expect(setData.mock.calls[2][0].features).toMatchObject([point(1, 5)]);
+
+			render({ updated: [point(1, 9)], unchanged: [point(3, 8)] });
+			request.mock.calls[3][0](48);
+			expect(setData.mock.calls[3][0].features).toMatchObject([
+				point(1, 9),
+				point(3, 8),
+			]);
+		});
+
 		it("creates layers and sources with no data passed", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 
@@ -417,8 +492,8 @@ describe("TerraDrawMapboxGLAdapter", () => {
 
 			rAFCallback();
 
-			// Force update because of the deletion
-			expect(map.getSource).toHaveBeenCalledTimes(9);
+			// Only the polygon source changed
+			expect(map.getSource).toHaveBeenCalledTimes(7);
 		});
 	});
 

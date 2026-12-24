@@ -24,14 +24,18 @@
 		"format:quiet": "prettier --ignore-path .gitignore --write \"**/*.+(js|ts|json)\" --log-level=silent"
 	},
 	"type": "module",
+	"files": [
+		"dist",
+		"!dist/**/*.spec.d.ts"
+	],
 	"source": "src/terra-draw-mapbox-gl-adapter.ts",
 	"exports": {
-		"source": "./src/terra-draw-mapbox-gl-adapter.ts",
-		"types": "./dist/terra-draw-mapbox-gl-adapter.d.ts",
+		"source": "./dist/terra-draw-mapbox-gl-adapter.modern.js",
+		"types": "./dist/terra-draw-mapbox-gl-adapter/src/terra-draw-mapbox-gl-adapter.d.ts",
 		"require": "./dist/terra-draw-mapbox-gl-adapter.cjs",
 		"default": "./dist/terra-draw-mapbox-gl-adapter.modern.js"
 	},
-	"types": "./dist/terra-draw-mapbox-gl-adapter.d.ts",
+	"types": "./dist/terra-draw-mapbox-gl-adapter/src/terra-draw-mapbox-gl-adapter.d.ts",
 	"main": "./dist/terra-draw-mapbox-gl-adapter.cjs",
 	"module": "./dist/terra-draw-mapbox-gl-adapter.module.js",
 	"unpkg": "./dist/terra-draw-mapbox-gl-adapter.umd.js",

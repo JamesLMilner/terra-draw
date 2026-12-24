@@ -23,7 +23,10 @@ import {
 } from "../base.mode";
 import { PixelDistanceBehavior } from "../pixel-distance.behavior";
 import { BehaviorConfig } from "../base.behavior";
-import { ClosingPointsBehavior } from "../closing-points.behavior";
+import {
+	ClosingPointsBehavior,
+	PolygonClosingPoints,
+} from "../closing-points.behavior";
 import { getDefaultStyling } from "../../util/styling";
 import {
 	FeatureId,
@@ -110,6 +113,7 @@ interface TerraDrawPolygonModeOptions<
 	cursors?: Cursors;
 	editable?: boolean;
 	showCoordinatePoints?: boolean;
+	closingPoints?: PolygonClosingPoints;
 }
 
 export class TerraDrawPolygonMode extends TerraDrawBaseDrawMode<PolygonStyling> {
@@ -121,6 +125,7 @@ export class TerraDrawPolygonMode extends TerraDrawBaseDrawMode<PolygonStyling> 
 	private cursors: Required<Cursors> = defaultCursors;
 	private mouseMove = false;
 	private showCoordinatePoints = false;
+	private polygonClosingPoints: PolygonClosingPoints = "start-and-previous";
 	private lastMouseMoveEvent: TerraDrawMouseEvent | undefined;
 
 	// Snapping
@@ -180,6 +185,13 @@ export class TerraDrawPolygonMode extends TerraDrawBaseDrawMode<PolygonStyling> 
 		if (isBoolean(options?.showCoordinatePoints)) {
 			this.showCoordinatePoints = options.showCoordinatePoints;
 			this.coordinatePoints?.setEnabled(this.showCoordinatePoints);
+		}
+
+		if (
+			options?.closingPoints === "start" ||
+			options?.closingPoints === "start-and-previous"
+		) {
+			this.polygonClosingPoints = options.closingPoints;
 		}
 	}
 
@@ -343,7 +355,10 @@ export class TerraDrawPolygonMode extends TerraDrawBaseDrawMode<PolygonStyling> 
 			if (this.closingPoints.ids.length) {
 				this.closingPoints.update(featureCoordinates);
 			} else {
-				this.closingPoints.create(featureCoordinates);
+				this.closingPoints.create(
+					featureCoordinates,
+					this.polygonClosingPoints,
+				);
 			}
 		} else {
 			this.closingPoints.delete();
@@ -791,7 +806,10 @@ export class TerraDrawPolygonMode extends TerraDrawBaseDrawMode<PolygonStyling> 
 			}
 
 			if (this.currentCoordinate === 2) {
-				this.closingPoints.create(updated.geometry.coordinates);
+				this.closingPoints.create(
+					updated.geometry.coordinates,
+					this.polygonClosingPoints,
+				);
 			}
 
 			this.currentCoordinate++;

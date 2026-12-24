@@ -138,6 +138,117 @@ describe("GeoJSONStore", () => {
 		});
 	});
 
+	describe("copy", () => {
+		it("matches copyAll when copying coordinates that JSON normalizes", () => {
+			const store = new GeoJSONStore({ tracked: false });
+			const [id] = store.create([
+				{
+					geometry: { type: "Point", coordinates: [-0, 1] },
+				},
+			]);
+			expect(store.copy(id)).toStrictEqual(store.copyAll()[0]);
+			store.updateGeometry([
+				{ id, geometry: { type: "Point", coordinates: [-0, 2, Infinity] } },
+			]);
+			expect(store.getGeometryCopy(id).coordinates).toStrictEqual([0, 2, null]);
+			expect(store.copy(id)).toStrictEqual(store.copyAll()[0]);
+		});
+
+		it("keeps flat property snapshots independent of the store", () => {
+			const store = new GeoJSONStore({ tracked: false });
+			const properties = {
+				mode: "point",
+				selected: false,
+				size: 2,
+				label: null,
+			};
+			const [id] = store.create([
+				{ geometry: { type: "Point", coordinates: [1, 2] }, properties },
+			]);
+			const snapshot = store.copy(id);
+			snapshot.properties.size = 12;
+			const copy = store.getPropertiesCopy(id);
+			copy.selected = true;
+			expect(store.copy(id).properties).toStrictEqual(properties);
+		});
+
+		it("preserves JSON conversion for non-finite numbers and negative zero", () => {
+			const store = new GeoJSONStore({ tracked: false });
+			const [id] = store.create([
+				{
+					geometry: { type: "Point", coordinates: [1, 2] },
+					properties: { value: -0 },
+				},
+			]);
+			expect(store.copy(id).properties.value).toBe(0);
+			store.updateProperty([{ id, property: "value", value: Infinity }]);
+			expect(store.copy(id).properties.value).toBeNull();
+		});
+
+		it("isolates all polygon rings and nested properties across updates and snapshots", () => {
+			const store = new GeoJSONStore({ tracked: false });
+			const [id] = store.create([
+				{
+					geometry: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[0, 0],
+								[4, 0],
+								[0, 4],
+								[0, 0],
+							],
+						],
+					},
+					properties: { tags: ["original"] },
+				},
+			]);
+			const coordinates = [
+				[
+					[0, 0],
+					[5, 0],
+					[0, 5],
+					[0, 0],
+				],
+				[
+					[1, 1],
+					[1, 2],
+					[2, 1],
+					[1, 1],
+				],
+			];
+			store.updateGeometry([
+				{ id, geometry: { type: "Polygon", coordinates } },
+			]);
+			const expected = store.copyAll()[0];
+			coordinates[1][0][0] = 9;
+			const snapshot = store.copy(id);
+			expect(snapshot).toEqual(expected);
+			if (snapshot.geometry.type === "Polygon") {
+				snapshot.geometry.coordinates[1][0][0] = 8;
+			}
+			(snapshot.properties.tags as string[]).push("changed");
+			expect(store.copy(id)).toEqual(expected);
+		});
+
+		it("preserves and isolates extra feature and geometry members", () => {
+			const store = new GeoJSONStore({ tracked: false });
+			const feature: GeoJSONStoreFeatures = {
+				id: "id",
+				type: "Feature",
+				properties: {},
+				bbox: [0, 0, 1, 1],
+				geometry: { type: "Point", coordinates: [1, 1, 3], bbox: [1, 1, 1, 1] },
+			};
+			store.load([feature]);
+			const snapshot = store.copy("id");
+			expect(snapshot).toEqual(feature);
+			snapshot.bbox![0] = 42;
+			store.getGeometryCopy("id").bbox![0] = 42;
+			expect(store.copy("id")).toEqual(feature);
+		});
+	});
+
 	describe("getGeometryCopy", () => {
 		it("copy existing geometry", () => {
 			const store = new GeoJSONStore();

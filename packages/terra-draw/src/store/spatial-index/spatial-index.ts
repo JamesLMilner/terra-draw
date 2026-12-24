@@ -27,7 +27,8 @@ export class SpatialIndex {
 		} else if (feature.geometry.type === "LineString") {
 			coordinates = feature.geometry.coordinates;
 		} else if (feature.geometry.type === "Point") {
-			coordinates = [feature.geometry.coordinates];
+			const [x, y] = feature.geometry.coordinates;
+			return { minX: x, maxX: x, minY: y, maxY: y } as Node;
 		} else {
 			throw new Error("Not a valid feature to turn into a bounding box");
 		}
@@ -73,7 +74,7 @@ export class SpatialIndex {
 	}
 
 	insert(feature: GeoJSONStoreFeatures): void {
-		if (this.idToNode.get(String(feature.id))) {
+		if (this.idToNode.has(feature.id as FeatureId)) {
 			throw new Error("Feature already exists");
 		}
 		const bbox = this.toBBox(feature);
@@ -97,23 +98,46 @@ export class SpatialIndex {
 	}
 
 	update(feature: GeoJSONStoreFeatures): void {
-		this.remove(feature.id as FeatureId);
+		const node = this.getNode(feature.id as FeatureId);
 		const bbox = this.toBBox(feature);
-		this.setMaps(feature, bbox);
-		this.tree.insert(bbox);
+		if (
+			node.minX === bbox.minX &&
+			node.minY === bbox.minY &&
+			node.maxX === bbox.maxX &&
+			node.maxY === bbox.maxY
+		) {
+			return;
+		}
+
+		// Removal searches using the old bounds. Reuse the indexed leaf and both ID mappings.
+		this.tree.removeOne(node);
+		node.minX = bbox.minX;
+		node.minY = bbox.minY;
+		node.maxX = bbox.maxX;
+		node.maxY = bbox.maxY;
+		this.tree.insert(node);
 	}
 
-	remove(featureId: FeatureId): void {
+	private getNode(featureId: FeatureId) {
 		const node = this.idToNode.get(featureId);
 		if (!node) {
 			throw new Error(`${featureId} not inserted into the spatial index`);
 		}
 
+		return node;
+	}
+
+	remove(featureId: FeatureId): void {
+		const node = this.getNode(featureId);
 		this.tree.removeOne(node);
+		this.idToNode.delete(featureId);
+		this.nodeToId.delete(node);
 	}
 
 	clear(): void {
 		this.tree.clear();
+		this.idToNode.clear();
+		this.nodeToId.clear();
 	}
 
 	search(feature: GeoJSONStoreFeatures): FeatureId[] {

@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.41.1](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.41.0...terra-draw@1.41.1) (2026-12-24)
+
+
+### perf
+
+* **terra-draw:** improve the stores delete and update geometry performance (#1011) ([](https://github.com/JamesLMilner/terra-draw/commit/3ecc5082a26a36a9a243f21f6c80061071be3981)), closes [#1011](https://github.com/JamesLMilner/terra-draw/issues/1011)
+* **terra-draw:** speed up store snapshots and reuse spatial index entries (#1021) ([](https://github.com/JamesLMilner/terra-draw/commit/677357becd626ce018bbca522faa5b895e0f01a8)), closes [#1021](https://github.com/JamesLMilner/terra-draw/issues/1021)
+
+
+### docs
+
+* **terra-draw:** explain missed taps on touch devices (#1005) ([](https://github.com/JamesLMilner/terra-draw/commit/9fac654c4a4252a59dd27ab268c24f23ee29a761)), closes [#1005](https://github.com/JamesLMilner/terra-draw/issues/1005)
+
+
+### fix
+
+* **terra-draw:** apply new mode styles before notifying of the style change (#1010) ([](https://github.com/JamesLMilner/terra-draw/commit/df2e53f01c20f6144bbeec5b2a76830298408b71)), closes [#1010](https://github.com/JamesLMilner/terra-draw/issues/1010)
+* **terra-draw:** keep select mode cursors when updating other options (#1007) ([](https://github.com/JamesLMilner/terra-draw/commit/b9d52ddf12bd3a91c71556fcf90698afc2a959b4)), closes [#1007](https://github.com/JamesLMilner/terra-draw/issues/1007)
+
 ## [1.41.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.40.0...terra-draw@1.41.0) (2026-12-16)
 
 

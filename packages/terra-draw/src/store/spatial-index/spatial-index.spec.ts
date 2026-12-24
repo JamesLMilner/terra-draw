@@ -138,6 +138,30 @@ describe("Spatial Index", () => {
 	});
 
 	describe("update", () => {
+		it("keeps one index entry across moves and releases it on removal and clear", () => {
+			const index = new SpatialIndex();
+			const point = { ...MockPoint("p", 0, 0), id: 0 } as GeoJSONStoreFeatures;
+			index.insert(point);
+			for (let x = 1; x <= 100; x++) {
+				index.update({
+					...point,
+					geometry: { type: "Point", coordinates: [x, 0] },
+				});
+			}
+			expect(index.search(point)).toEqual([]);
+			expect(
+				index.search(MockPoint("q", 100, 0) as GeoJSONStoreFeatures),
+			).toEqual([0]);
+			expect(index["nodeToId"].size).toBe(1);
+			index.remove(0);
+			expect(index["nodeToId"].size).toBe(0);
+			index.insert(point);
+			index.clear();
+			expect(index["nodeToId"].size).toBe(0);
+			index.insert(point);
+			expect(index.search(point)).toEqual([0]);
+		});
+
 		it("throws if not inserted yet", () => {
 			const spatialIndex = new SpatialIndex();
 

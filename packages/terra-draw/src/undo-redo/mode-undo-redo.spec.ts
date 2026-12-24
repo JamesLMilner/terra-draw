@@ -71,14 +71,23 @@ describe("TerraDrawModeUndoRedo", () => {
 	});
 
 	describe("canUndo/canRedo", () => {
-		it("returns false for canUndo and canRedo when not in drawing state", () => {
+		it("returns false for canUndo when not in drawing state", () => {
 			modeState = "started";
 			undoStackSize = 2;
-			redoStackSize = 3;
+			redoStackSize = 0;
 			registerDrawingUndoRedo();
 
 			expect(drawingUndoRedo.canUndo()).toBe(false);
-			expect(drawingUndoRedo.canRedo()).toBe(false);
+		});
+
+		it("returns true for canRedo when redo stack has entries, regardless of mode state", () => {
+			// The state after undoing the first click of a feature
+			modeState = "started";
+			undoStackSize = 0;
+			redoStackSize = 1;
+			registerDrawingUndoRedo();
+
+			expect(drawingUndoRedo.canRedo()).toBe(true);
 		});
 
 		it("returns true for canUndo when in drawing state and undo stack has entries", () => {

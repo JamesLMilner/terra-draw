@@ -84,10 +84,8 @@ export class TerraDrawModeUndoRedo implements TerraDrawModeUndoRedoInterface {
 	}
 
 	canRedo() {
-		if (!this.inDrawingState()) {
-			return false;
-		}
-
+		// The drawing state is not checked here: undoing the first click can end
+		// it, and that click must still be redoable.
 		const { redoSize } = this.getHistorySizes();
 		return redoSize > 0;
 	}

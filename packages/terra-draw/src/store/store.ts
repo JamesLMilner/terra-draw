@@ -85,6 +85,68 @@ export class GeoJSONStore<
 		return JSON.parse(JSON.stringify(obj));
 	}
 
+	// Flat properties need only a shallow copy. Use the JSON path for nested
+	// values and anything that JSON serialization would omit or convert.
+	private cloneProperties(properties: DefinedProperties): DefinedProperties {
+		for (const key in properties) {
+			const value = properties[key];
+			if (
+				key === "__proto__" ||
+				(value !== null &&
+					typeof value !== "string" &&
+					typeof value !== "boolean" &&
+					!Number.isFinite(value)) ||
+				Object.is(value, -0)
+			) {
+				return this.clone(properties);
+			}
+		}
+		return { ...properties };
+	}
+
+	private clonePosition(position: number[]): number[] {
+		// Preserve the same number conversions as copyAll's JSON round trip.
+		for (const value of position) {
+			if (!Number.isFinite(value) || Object.is(value, -0)) {
+				return this.clone(position);
+			}
+		}
+		return position.slice();
+	}
+
+	// Copy coordinate arrays directly on the edit and render paths. Geometries
+	// with a bbox or foreign members still need a deep copy of those fields.
+	private cloneGeometry(
+		geometry: GeoJSONStoreGeometries,
+	): GeoJSONStoreGeometries {
+		if (Object.keys(geometry).length !== 2) {
+			return this.clone(geometry);
+		}
+		switch (geometry.type) {
+			case "Point":
+				return {
+					type: "Point",
+					coordinates: this.clonePosition(geometry.coordinates),
+				};
+			case "LineString":
+				return {
+					type: "LineString",
+					coordinates: geometry.coordinates.map((position) =>
+						this.clonePosition(position),
+					),
+				};
+			case "Polygon":
+				return {
+					type: "Polygon",
+					coordinates: geometry.coordinates.map((ring) =>
+						ring.map((position) => this.clonePosition(position)),
+					),
+				};
+			default:
+				return this.clone(geometry);
+		}
+	}
+
 	getId(): FeatureId {
 		return this.idStrategy.getId();
 	}
@@ -224,7 +286,7 @@ export class GeoJSONStore<
 				`No feature with this id (${id}), can not get geometry copy`,
 			);
 		}
-		return this.clone(feature.geometry as T);
+		return this.cloneGeometry(feature.geometry) as T;
 	}
 
 	getPropertiesCopy(id: FeatureId) {
@@ -234,7 +296,7 @@ export class GeoJSONStore<
 				`No feature with this id (${id}), can not get properties copy`,
 			);
 		}
-		return this.clone(feature.properties);
+		return this.cloneProperties(feature.properties);
 	}
 
 	updateProperty(
@@ -302,7 +364,7 @@ export class GeoJSONStore<
 				);
 			}
 
-			feature.geometry = this.clone(geometry);
+			feature.geometry = this.cloneGeometry(geometry);
 
 			this.spatialIndex.update(feature);
 
@@ -390,7 +452,16 @@ export class GeoJSONStore<
 	}
 
 	copy(id: FeatureId): GeoJSONStoreFeatures {
-		return this.clone(this.store[id]);
+		const feature = this.store[id];
+		if (!feature || Object.keys(feature).length !== 4) {
+			return this.clone(feature);
+		}
+		return {
+			id: feature.id,
+			type: feature.type,
+			geometry: this.cloneGeometry(feature.geometry),
+			properties: this.cloneProperties(feature.properties),
+		};
 	}
 
 	copyAll(): GeoJSONStoreFeatures[] {

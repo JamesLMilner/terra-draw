@@ -477,8 +477,8 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 
 			rAFCallback();
 
-			// Force update because of the deletion
-			expect(map.getSource).toHaveBeenCalledTimes(9);
+			// Only the polygon source changed
+			expect(map.getSource).toHaveBeenCalledTimes(7);
 		});
 
 		it("does not attempt to update after adapter is unregistered", () => {

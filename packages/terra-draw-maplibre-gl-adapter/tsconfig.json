@@ -3,9 +3,14 @@
 	"compilerOptions": {
 		"composite": true,
 		"outDir": "dist",
-		"rootDir": "src"
+		"rootDir": "..",
+		"declarationDir": "dist"
 	},
-	"include": ["src"],
+	"include": [
+		"src",
+		"../terra-draw-adapter-common/src/frame.adapter.ts",
+		"../terra-draw-adapter-common/src/geojson-source-cache.ts"
+	],
 	"references": [
 		{
 			"path": "../terra-draw"

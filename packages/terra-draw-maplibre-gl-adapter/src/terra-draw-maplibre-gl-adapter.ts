@@ -8,6 +8,8 @@ import {
 	TerraDrawExtend,
 	GeoJSONStoreGeometries,
 } from "terra-draw";
+import { TerraDrawFrameAdapter } from "../../terra-draw-adapter-common/src/frame.adapter";
+import { GeoJSONSourceCache } from "../../terra-draw-adapter-common/src/geojson-source-cache";
 import {
 	type CircleLayerSpecification,
 	type FillLayerSpecification,
@@ -18,9 +20,7 @@ import {
 } from "maplibre-gl";
 import { Feature, LineString, Point, Polygon } from "geojson";
 
-export class TerraDrawMapLibreGLAdapter<MapType>
-	extends TerraDrawExtend.TerraDrawBaseAdapter
-{
+export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 	constructor(
 		config: {
 			map: MapType;
@@ -79,7 +79,8 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	private _prefixId: string;
 	private _initialDragPan: boolean;
 	private _initialDragRotate: boolean;
-	private _nextRender: number | undefined;
+	protected usesFullSources = true;
+	private sources = new GeoJSONSourceCache();
 	private _map: MaplibreMap;
 	private _container: HTMLElement;
 
@@ -136,8 +137,12 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		const [a1, b1, c1] = actual;
 		const [a2, b2, c2] = minimum;
 
-		if (a1 !== a2) return a1 > a2;
-		if (b1 !== b2) return b1 > b2;
+		if (a1 !== a2) {
+			return a1 > a2;
+		}
+		if (b1 !== b2) {
+			return b1 > b2;
+		}
 		return c1 >= c2;
 	}
 
@@ -296,44 +301,6 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		return id;
 	}
 
-	private changedIds: {
-		deletion: boolean;
-		points: boolean;
-		linestrings: boolean;
-		polygons: boolean;
-		styling: boolean;
-	} = {
-		deletion: false,
-		points: false,
-		linestrings: false,
-		polygons: false,
-		styling: false,
-	};
-
-	private updateChangedIds(changes: TerraDrawChanges) {
-		[...changes.updated, ...changes.created].forEach((feature) => {
-			if (feature.geometry.type === "Point") {
-				this.changedIds.points = true;
-			} else if (feature.geometry.type === "LineString") {
-				this.changedIds.linestrings = true;
-			} else if (feature.geometry.type === "Polygon") {
-				this.changedIds.polygons = true;
-			}
-		});
-
-		if (changes.deletedIds.length > 0) {
-			this.changedIds.deletion = true;
-		}
-
-		if (
-			changes.created.length === 0 &&
-			changes.updated.length === 0 &&
-			changes.deletedIds.length === 0
-		) {
-			this.changedIds.styling = true;
-		}
-	}
-
 	/**
 	 * Returns the longitude and latitude coordinates from a given PointerEvent on the map.
 	 * @param event The PointerEvent or MouseEvent  containing the screen coordinates of the pointer.
@@ -431,43 +398,18 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	 * @param changes An object containing arrays of created, updated, and unchanged features to render.
 	 * @param styling An object mapping draw modes to feature styling functions
 	 */
-	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
-		this.updateChangedIds(changes);
-
-		if (this._nextRender) {
-			cancelAnimationFrame(this._nextRender);
-		}
-
-		// Because Maplibre GL makes us pass in a full re-render of all the features
-		// we can do debounce rendering to only render the last render in a given
-		// frame bucket (16ms)
-		this._nextRender = requestAnimationFrame(() => {
-			// Because unregister may be called synchronously, and the rAF can occur after
-			// it lets ensure the adapter is actually registered
-			if (!this._currentModeCallbacks) {
-				return;
-			}
-
-			// Get a map of the changed feature IDs by geometry type
-			// We use this to determine which MB layers need to be updated
-
-			const features = [
-				...changes.created,
-				...changes.updated,
-				...changes.unchanged,
-			];
-
-			const points = [];
-			const linestrings = [];
-			const polygons = [];
-
-			for (let i = 0; i < features.length; i++) {
-				const feature = features[i];
+	protected renderFrame(
+		changes: TerraDrawChanges,
+		styling: TerraDrawStylingFunction,
+		restyle: boolean,
+	) {
+		this.sources.update(
+			changes,
+			restyle,
+			(feature) => {
 				const { properties } = feature;
 				const mode = properties.mode as string;
 				const styles = styling[mode](feature);
-				properties.zIndex = styles.zIndex;
-
 				// Set the zIndex property for the feature regardless of geometry type
 				// NOTE: Render ordering is predominately controlled by the layer order.
 				// In this instance we are only controlling the zIndex order in relation to the layer itself. Since we have a
@@ -521,8 +463,6 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						properties.markerId = id;
 						properties.pointWidth = 0; // Make circle invisible
 					}
-
-					points.push(feature);
 				} else if (feature.geometry.type === "LineString") {
 					properties.lineStringDash = this.toGlDashArrayFromPixels(
 						// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
@@ -538,7 +478,6 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						.lineStringOpacity;
 					properties.lineStringOpacity =
 						lineStringOpacity === undefined ? 1 : lineStringOpacity;
-					linestrings.push(feature);
 				} else if (feature.geometry.type === "Polygon") {
 					const polygonOutlineOpacity = (
 						styles as { polygonOutlineOpacity?: number }
@@ -550,48 +489,10 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
 					properties.polygonOutlineColor = styles.polygonOutlineColor;
 					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
-					polygons.push(feature);
 				}
-			}
-
-			// If deletion occurred we always have to update all layers
-			// as we don't know the type (TODO: perhaps we could pass that back?)
-			const deletionOccurred = this.changedIds.deletion;
-			const styleUpdatedOccurred = this.changedIds.styling;
-			const forceUpdate = deletionOccurred || styleUpdatedOccurred;
-
-			// Determine if we need to update each layer by geometry type
-			const updatePoints = forceUpdate || this.changedIds.points;
-			const updateLineStrings = forceUpdate || this.changedIds.linestrings;
-			const updatedPolygon = forceUpdate || this.changedIds.polygons;
-
-			if (updatePoints) {
-				this._setGeoJSONLayerData<Point>("Point", points as Feature<Point>[]);
-			}
-
-			if (updateLineStrings) {
-				this._setGeoJSONLayerData<LineString>(
-					"LineString",
-					linestrings as Feature<LineString>[],
-				);
-			}
-
-			if (updatedPolygon) {
-				this._setGeoJSONLayerData<Polygon>(
-					"Polygon",
-					polygons as Feature<Polygon>[],
-				);
-			}
-
-			// Reset changed ids
-			this.changedIds = {
-				points: false,
-				linestrings: false,
-				polygons: false,
-				deletion: false,
-				styling: false,
-			};
-		});
+			},
+			(type, features) => this._setGeoJSONLayerData(type, features),
+		);
 	}
 
 	/**
@@ -599,20 +500,12 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	 * @returns void
 	 * */
 	public clear() {
+		super.clear();
+		this.sources = new GeoJSONSourceCache();
 		// If we are not registered, do nothing
 		if (!this._currentModeCallbacks) {
 			return;
 		}
-
-		// Clear up state first
-		this._currentModeCallbacks.onClear();
-
-		// TODO: This is necessary to prevent render artifacts, perhaps there is a nicer solution?
-		if (this._nextRender) {
-			cancelAnimationFrame(this._nextRender);
-			this._nextRender = undefined;
-		}
-
 		this._setGeoJSONLayerData<Point>("Point", []);
 
 		this._setGeoJSONLayerData<LineString>("LineString", []);
@@ -626,14 +519,6 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 
 	public unregister(): void {
 		super.unregister();
-
-		this.changedIds = {
-			points: false,
-			linestrings: false,
-			polygons: false,
-			deletion: false,
-			styling: false,
-		};
 
 		this._map.removeLayer(`${this._prefixId}-point`);
 		this._map.removeLayer(`${this._prefixId}-point-marker`);

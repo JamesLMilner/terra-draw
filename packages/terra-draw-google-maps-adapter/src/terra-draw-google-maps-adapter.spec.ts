@@ -1373,8 +1373,14 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 		it("rejects updates to unrecognized/out-of-sync features", () => {
 			const pointOne = MockPoint("point-1") as GeoJSONStoreFeatures;
 			Object.assign(pointOne, { forEachProperty: () => {} });
-			Object.assign(pointOne, { setProperty: () => {} });
-			Object.assign(pointOne, { setGeometry: jest.fn() });
+			Object.assign(pointOne, {
+				getProperty: jest.fn(),
+				setProperty: () => {},
+			});
+			Object.assign(pointOne, {
+				getGeometry: () => null,
+				setGeometry: jest.fn(),
+			});
 			const getFeatureByIdMock = jest.fn((featureId: string) => {
 				// Only the feature created during the first render exists.
 				// Any update for an unknown id should return undefined.
@@ -1421,8 +1427,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 			// Not present in map copy of state, will cause to throw
 			const pointTwo = MockPoint("point-2") as GeoJSONStoreFeatures;
 
-			// The adapter only throws for out-of-sync features when applying updates
-			// after the initial render. Because render work is queued via
+			// Because render work is queued via
 			// requestAnimationFrame, the exception is raised when we flush the frame.
 			expect(() => {
 				adapter.render(
@@ -1437,8 +1442,8 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				flushRaf();
 			}).toThrow("Feature could not be found by Google Maps API");
 
-			// pointOne lookup + failing pointTwo lookup
-			expect(getFeatureByIdMock).toHaveBeenCalledTimes(2);
+			// Only owned IDs are looked up on the shared layer.
+			expect(getFeatureByIdMock).toHaveBeenCalledTimes(1);
 		});
 
 		describe("Point", () => {
@@ -1725,8 +1730,14 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				});
 				const setPropertyMock = jest.fn();
 				Object.assign(pointOne, { forEachProperty: forEachPropertyMock });
-				Object.assign(pointOne, { setProperty: setPropertyMock });
-				Object.assign(pointOne, { setGeometry: jest.fn() });
+				Object.assign(pointOne, {
+					getProperty: jest.fn(),
+					setProperty: setPropertyMock,
+				});
+				Object.assign(pointOne, {
+					getGeometry: () => null,
+					setGeometry: jest.fn(),
+				});
 
 				let style: unknown = null;
 				const mockMap = createMockGoogleMap({
@@ -2067,8 +2078,14 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				});
 				const setPropertyMock = jest.fn();
 				Object.assign(pointOne, { forEachProperty: forEachPropertyMock });
-				Object.assign(pointOne, { setProperty: setPropertyMock });
-				Object.assign(pointOne, { setGeometry: jest.fn() });
+				Object.assign(pointOne, {
+					getProperty: jest.fn(),
+					setProperty: setPropertyMock,
+				});
+				Object.assign(pointOne, {
+					getGeometry: () => null,
+					setGeometry: jest.fn(),
+				});
 
 				let style: unknown = null;
 				const mockMap = createMockGoogleMap({
@@ -2324,8 +2341,11 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				});
 				const setPropertyMock = jest.fn();
 				Object.assign(sq1, { forEachProperty: forEachPropertyMock });
-				Object.assign(sq1, { setProperty: setPropertyMock });
-				Object.assign(sq1, { setGeometry: jest.fn() });
+				Object.assign(sq1, {
+					getProperty: jest.fn(),
+					setProperty: setPropertyMock,
+				});
+				Object.assign(sq1, { getGeometry: () => null, setGeometry: jest.fn() });
 
 				let style: unknown = null;
 				const mockMap = createMockGoogleMap({
@@ -2450,31 +2470,255 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					} as any,
 				});
 
-				const adapter = new TerraDrawGoogleMapsAdapter({
-					lib: {
-						OverlayView: jest.fn(() => ({
-							setMap: jest.fn(),
-							getProjection: jest.fn(),
-						})),
-						LatLng: jest.fn(),
-						LatLngBounds: jest.fn(),
+				const overlay = {
+					setMap: jest.fn(),
+					getMap: () => mockMap,
+					getProjection: jest.fn(),
+					draw: jest.fn(),
+					onRemove: jest.fn(),
+				};
+				const lib = {
+					OverlayView: jest.fn(() => overlay),
+					LatLng: jest.fn(),
+					LatLngBounds: jest.fn(),
+					Point: jest.fn(),
+					Size: jest.fn(),
+					Data: {
 						Point: jest.fn(),
-						Size: jest.fn(),
-						Data: {
-							Point: jest.fn(),
-							LineString: jest.fn(),
-							Polygon: jest.fn(),
-						},
-					} as any,
+						LineString: jest.fn(),
+						Polygon: jest.fn(),
+					},
+				};
+				const adapter = new TerraDrawGoogleMapsAdapter({
+					lib: lib as unknown as typeof google.maps,
 					map: mockMap,
 				});
 
 				return {
 					adapter,
+					lib,
+					overlay,
 					mockMap,
 					spies: { addGeoJson, remove, getFeatureById, setStyle, getStyle },
 				};
 			};
+
+			const empty = { unchanged: [], created: [], updated: [], deletedIds: [] };
+			const path = (coordinates: number[][]) => {
+				const points = coordinates.map(([lng, lat]) => ({
+					lng: () => lng,
+					lat: () => lat,
+				}));
+				return {
+					getLength: () => points.length,
+					getAt: (i: number) => points[i],
+					getArray: () => points.slice(),
+				};
+			};
+
+			function setupUpdate(feature: GeoJSONStoreFeatures, geometry: unknown) {
+				const { adapter, spies, lib } = createAdapterWithMapSpies();
+				adapter.render({ ...empty, created: [feature] }, mockStyleDraw);
+				flushRaf();
+				const mapped = {
+					getGeometry: () => geometry,
+					setGeometry: jest.fn(),
+					forEachProperty: jest.fn(),
+					getProperty: (key: string) => feature.properties[key],
+					setProperty: jest.fn(),
+				};
+				spies.getFeatureById.mockReturnValue(mapped);
+				const update = (next: GeoJSONStoreFeatures) => {
+					adapter.render({ ...empty, updated: [next] }, mockStyleDraw);
+					flushRaf();
+				};
+				return { mapped, update, lib };
+			}
+
+			it("batches subsequent creates and leaves unrelated layer features alone", () => {
+				const { adapter, spies } = createAdapterWithMapSpies();
+				const created = [
+					MockPoint("a"),
+					MockPoint("b"),
+				] as GeoJSONStoreFeatures[];
+				adapter.render(
+					{ ...empty, created: [MockPoint("first") as GeoJSONStoreFeatures] },
+					mockStyleDraw,
+				);
+				flushRaf();
+				spies.getFeatureById.mockReturnValue({});
+				adapter.render(
+					{ ...empty, created, deletedIds: ["external"] },
+					mockStyleDraw,
+				);
+				flushRaf();
+				expect(spies.remove).not.toHaveBeenCalled();
+				expect(spies.addGeoJson).toHaveBeenCalledTimes(2);
+				expect(spies.addGeoJson).toHaveBeenLastCalledWith({
+					type: "FeatureCollection",
+					features: created,
+				});
+			});
+
+			it("styles a batch during insertion and clears only its own features on teardown", () => {
+				const { adapter, spies, mockMap, overlay } =
+					createAdapterWithMapSpies();
+				const div = document.createElement("div");
+				div.innerHTML = '<div style="z-index: 3;"></div>';
+				mockMap.getDiv = () => div;
+				adapter.register(MockCallbacks());
+				overlay.draw();
+
+				const owned = {
+					getId: () => "a",
+					getProperty: () => "test",
+					getGeometry: () => ({ getType: () => "Point" }),
+					forEachProperty: (callback: (value: string, key: string) => void) =>
+						callback("test", "mode"),
+				};
+				const external = { getId: () => "external" };
+				mockMap.data.forEach = jest.fn();
+				spies.getFeatureById.mockImplementation((id) =>
+					id === "a" ? owned : undefined,
+				);
+				const style = jest.fn(() => ({}) as TerraDrawAdapterStyling);
+				spies.addGeoJson.mockImplementation(() => {
+					const applyStyle = spies.setStyle.mock.calls[0][0];
+					expect(applyStyle(external)).toEqual({});
+					applyStyle(owned);
+				});
+				adapter.render(
+					{
+						...empty,
+						created: [MockPoint("a"), MockPoint("b")] as GeoJSONStoreFeatures[],
+					},
+					{ test: style },
+				);
+				flushRaf();
+				expect(style).toHaveBeenCalledWith(
+					expect.objectContaining({ properties: { mode: "test" } }),
+				);
+				adapter.clear();
+				expect(mockMap.data.forEach).not.toHaveBeenCalled();
+				expect(spies.getFeatureById.mock.calls).toEqual([["a"], ["b"]]);
+				expect(spies.remove).toHaveBeenCalledTimes(1);
+				expect(spies.remove).toHaveBeenCalledWith(owned);
+				adapter.unregister();
+				overlay.onRemove();
+			});
+
+			it("rejects an unknown update even on the first frame", () => {
+				const { adapter } = createAdapterWithMapSpies();
+				adapter.render(
+					{ ...empty, updated: [MockPoint("missing") as GeoJSONStoreFeatures] },
+					mockStyleDraw,
+				);
+				expect(() => flushRaf()).toThrow(
+					"Feature could not be found by Google Maps API",
+				);
+			});
+
+			it("updates point properties without replacing identical geometry", () => {
+				const point = MockPoint("a", 3, 4) as GeoJSONStoreFeatures;
+				const { mapped, update, lib } = setupUpdate(point, {
+					getType: () => "Point",
+					get: () => ({ lng: () => 3, lat: () => 4 }),
+				});
+				update({
+					...point,
+					properties: { ...point.properties, selected: true },
+				});
+				expect(mapped.setProperty).toHaveBeenCalledWith("selected", true);
+				expect(mapped.setGeometry).not.toHaveBeenCalled();
+				expect(lib.LatLng).not.toHaveBeenCalled();
+				update(MockPoint("a", 3, 5) as GeoJSONStoreFeatures);
+				expect(lib.LatLng).toHaveBeenCalledWith(5, 3);
+				expect(mapped.setGeometry).toHaveBeenCalledTimes(1);
+			});
+
+			it("reuses unchanged line vertices for moves and insertions", () => {
+				const line = MockLineString("a");
+				const current = {
+					...path(line.geometry.coordinates),
+					getType: () => "LineString",
+				};
+				const { mapped, update, lib } = setupUpdate(
+					line as GeoJSONStoreFeatures,
+					current,
+				);
+				update(line as GeoJSONStoreFeatures);
+				expect(mapped.setGeometry).not.toHaveBeenCalled();
+				line.geometry.coordinates[1] = [4, 5];
+				update(line as GeoJSONStoreFeatures);
+				expect(lib.LatLng).toHaveBeenCalledTimes(1);
+				expect(lib.LatLng).toHaveBeenCalledWith(5, 4);
+				expect(lib.Data.LineString.mock.calls[0][0][0]).toBe(current.getAt(0));
+				line.geometry.coordinates.push([6, 7]);
+				update(line as GeoJSONStoreFeatures);
+				expect(lib.Data.LineString.mock.calls[1][0]).toHaveLength(3);
+				expect(lib.LatLng).toHaveBeenLastCalledWith(7, 6);
+			});
+
+			it("reuses the shifted suffix when inserting and deleting interior vertices", () => {
+				const line = MockLineString("a");
+				line.geometry.coordinates.push([1, 2], [2, 3]);
+				const current = {
+					...path(line.geometry.coordinates),
+					getType: () => "LineString",
+				};
+				const { update, lib } = setupUpdate(
+					line as GeoJSONStoreFeatures,
+					current,
+				);
+				line.geometry.coordinates.splice(1, 0, [3, 4]);
+				update(line as GeoJSONStoreFeatures);
+				expect(lib.LatLng).toHaveBeenCalledTimes(1);
+				expect(lib.LatLng).toHaveBeenCalledWith(4, 3);
+				const inserted = lib.Data.LineString.mock.calls[0][0];
+				expect(inserted[0]).toBe(current.getAt(0));
+				expect(inserted[2]).toBe(current.getAt(1));
+				expect(inserted[4]).toBe(current.getAt(3));
+
+				// Both updates compare against the original four-vertex mock.
+				line.geometry.coordinates.splice(1, 2);
+				update(line as GeoJSONStoreFeatures);
+				expect(lib.LatLng).toHaveBeenCalledTimes(1);
+				expect(lib.Data.LineString).toHaveBeenLastCalledWith([
+					current.getAt(0),
+					current.getAt(2),
+					current.getAt(3),
+				]);
+			});
+
+			it("closes polygon rings implicitly and reuses the exterior when a hole changes", () => {
+				const polygon = MockPolygonSquare("a", 0, 10);
+				polygon.geometry.coordinates.push(
+					MockPolygonSquare("hole", 1, 3).geometry.coordinates[0],
+				);
+				const rings = polygon.geometry.coordinates.map((ring) =>
+					path(ring.slice(0, -1)),
+				);
+				const { mapped, update, lib } = setupUpdate(
+					polygon as GeoJSONStoreFeatures,
+					{
+						getType: () => "Polygon",
+						getLength: () => rings.length,
+						getArray: () => rings.slice(),
+						getAt: (i: number) => rings[i],
+					},
+				);
+				update(polygon as GeoJSONStoreFeatures);
+				expect(mapped.setGeometry).not.toHaveBeenCalled();
+				polygon.geometry.coordinates[1][1] = [1, 4];
+				update(polygon as GeoJSONStoreFeatures);
+				expect(lib.LatLng).toHaveBeenCalledTimes(1);
+				const paths = lib.Data.Polygon.mock.calls[0][0];
+				expect(paths[0]).toBe(rings[0]);
+				expect(paths[1]).toHaveLength(4);
+				polygon.geometry.coordinates.pop();
+				update(polygon as GeoJSONStoreFeatures);
+				expect(lib.Data.Polygon).toHaveBeenLastCalledWith([rings[0]]);
+			});
 
 			it("coalesces multiple render() calls into a single RAF flush", () => {
 				const { adapter, spies } = createAdapterWithMapSpies();
@@ -2508,7 +2752,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				const { adapter, spies } = createAdapterWithMapSpies();
 				const pointOne = MockPoint("point-1") as GeoJSONStoreFeatures;
 
-				// Create initial feature so later renders go down the _hasRenderedFeatures path
+				// Start with a feature already on the layer.
 				adapter.render(
 					{ unchanged: [], created: [pointOne], deletedIds: [], updated: [] },
 					mockStyleDraw,
@@ -2520,7 +2764,9 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					id: "point-1",
 					getId: () => "point-1",
 					forEachProperty: jest.fn(),
+					getProperty: jest.fn(),
 					setProperty: jest.fn(),
+					getGeometry: () => null,
 					setGeometry: jest.fn(),
 				} as any;
 				spies.getFeatureById.mockReturnValue(gmFeature);
@@ -2563,7 +2809,9 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					id: "point-1",
 					getId: () => "point-1",
 					forEachProperty: jest.fn(),
+					getProperty: jest.fn(),
 					setProperty: jest.fn(),
+					getGeometry: () => null,
 					setGeometry: jest.fn(),
 				} as any;
 				spies.getFeatureById.mockReturnValue(gmFeature);
@@ -2598,10 +2846,13 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				const gmFeature = {
 					id: "point-1",
 					getId: () => "point-1",
-					forEachProperty: jest.fn((_cb: unknown) => {
-						// no existing props
+					forEachProperty: jest.fn((cb) => {
+						cb("point", "mode");
+						cb(0, "a");
 					}),
+					getProperty: (name: string) => (name === "mode" ? "point" : 0),
 					setProperty: jest.fn(),
+					getGeometry: () => null,
 					setGeometry: jest.fn(),
 				};
 				spies.getFeatureById.mockReturnValue(gmFeature);
@@ -2648,6 +2899,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				// Last one should win: expect lat/lng (2,2) in the LatLng constructor and property a=2 set.
 				const latLngCalls = (adapter as any)._lib.LatLng.mock.calls;
 				expect(latLngCalls[latLngCalls.length - 1]).toEqual([2, 2]);
+				expect(gmFeature.setProperty).toHaveBeenCalledTimes(1);
 				expect(gmFeature.setProperty).toHaveBeenCalledWith("a", 2);
 			});
 

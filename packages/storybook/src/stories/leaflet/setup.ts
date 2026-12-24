@@ -78,7 +78,7 @@ export function SetupLeaflet(args: StoryArgs): HTMLElement {
 			controls,
 		});
 
-		args.afterRender?.(draw);
+		args.afterRender?.(draw, container);
 	});
 
 	return container;

@@ -1,0 +1,7 @@
+{
+	"name": "terra-draw-adapter-common",
+	"private": true,
+	"peerDependencies": {
+		"terra-draw": "^1.0.0"
+	}
+}

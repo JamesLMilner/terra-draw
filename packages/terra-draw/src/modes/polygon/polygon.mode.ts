@@ -1168,7 +1168,7 @@ export class TerraDrawPolygonMode extends TerraDrawBaseDrawMode<PolygonStyling> 
 
 	/** @internal */
 	styleFeature(feature: GeoJSONStoreFeatures): TerraDrawAdapterStyling {
-		const styles = { ...getDefaultStyling() };
+		const styles = getDefaultStyling();
 
 		if (feature.properties.mode === this.mode) {
 			if (feature.geometry.type === "Polygon") {

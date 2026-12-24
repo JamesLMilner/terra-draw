@@ -84,10 +84,13 @@ export class TerraDrawModeUndoRedo implements TerraDrawModeUndoRedoInterface {
 	}
 
 	canRedo() {
-		if (!this.inDrawingState()) {
-			return false;
-		}
-
+		// Note: we intentionally do not require "drawing" state here. After
+		// undoing the final remaining click of an in-progress feature, the
+		// mode transitions back to "started" while the mode's redo stack
+		// still holds the undone snapshot. The polygon and linestring modes
+		// handle that case in `redo()` by re-creating the feature and setting
+		// the mode back to "drawing". Gating on the drawing state here would
+		// make that redo unreachable.
 		const { redoSize } = this.getHistorySizes();
 		return redoSize > 0;
 	}

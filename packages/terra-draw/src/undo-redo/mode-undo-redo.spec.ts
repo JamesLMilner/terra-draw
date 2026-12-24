@@ -71,14 +71,26 @@ describe("TerraDrawModeUndoRedo", () => {
 	});
 
 	describe("canUndo/canRedo", () => {
-		it("returns false for canUndo and canRedo when not in drawing state", () => {
+		it("returns false for canUndo when not in drawing state", () => {
 			modeState = "started";
 			undoStackSize = 2;
-			redoStackSize = 3;
+			redoStackSize = 0;
 			registerDrawingUndoRedo();
 
 			expect(drawingUndoRedo.canUndo()).toBe(false);
-			expect(drawingUndoRedo.canRedo()).toBe(false);
+		});
+
+		it("returns true for canRedo when redo stack has entries, regardless of mode state", () => {
+			// After undoing the final remaining click of an in-progress feature
+			// the mode transitions back to "started" but the mode's redo stack
+			// still holds the undone snapshot so the user can redo and resume
+			// drawing. See `redo()` in the polygon and linestring modes.
+			modeState = "started";
+			undoStackSize = 0;
+			redoStackSize = 1;
+			registerDrawingUndoRedo();
+
+			expect(drawingUndoRedo.canRedo()).toBe(true);
 		});
 
 		it("returns true for canUndo when in drawing state and undo stack has entries", () => {

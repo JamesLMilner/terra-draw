@@ -265,6 +265,21 @@ export class TerraDrawLeafletAdapter
 		return this._container;
 	}
 
+	protected isMapPointerUpTarget(target: EventTarget | null) {
+		if (super.isMapPointerUpTarget(target)) {
+			return true;
+		}
+
+		// Interactive layers receive pointer events instead of the map container.
+		const { mapPane, popupPane, tooltipPane } = this._map.getPanes();
+		return (
+			target instanceof Element &&
+			mapPane.contains(target) &&
+			!popupPane.contains(target) &&
+			!tooltipPane.contains(target)
+		);
+	}
+
 	/**
 	 * Enables or disables the draggable functionality of the map.
 	 * @param enabled Set to true to enable map dragging, or false to disable it.

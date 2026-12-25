@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.42.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.41.1...terra-draw@1.42.0) (2026-12-25)
+
+
+### refactor
+
+* **terra-draw:** add isMapPointerUpTarget to base adapter so it can be overridden (#1023) ([](https://github.com/JamesLMilner/terra-draw/commit/24158bce01dca8c14cb91a69f35dfb9e668accfc)), closes [#1023](https://github.com/JamesLMilner/terra-draw/issues/1023)
+
+
+### fix
+
+* **terra-draw:** allow mode-level redo after undoing the last in-progress click (#1017) ([](https://github.com/JamesLMilner/terra-draw/commit/64c58d0235503e35f6f2aab6554acd5da8f87a73)), closes [#1017](https://github.com/JamesLMilner/terra-draw/issues/1017)
+* **terra-draw:** use a consistent pointer radius for selection and editing (#1022) ([](https://github.com/JamesLMilner/terra-draw/commit/076dcc473a4f0f20c40884af1cf02dc54080e836)), closes [#1022](https://github.com/JamesLMilner/terra-draw/issues/1022)
+
+
+### feat
+
+* **terra-draw:** add closingPoints option to polygon mode (#1015) ([](https://github.com/JamesLMilner/terra-draw/commit/c935a24253c84f8b26ad636b019d9ba37d66203d)), closes [#1015](https://github.com/JamesLMilner/terra-draw/issues/1015)
+
 ## [1.41.1](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.41.0...terra-draw@1.41.1) (2026-12-24)
 
 

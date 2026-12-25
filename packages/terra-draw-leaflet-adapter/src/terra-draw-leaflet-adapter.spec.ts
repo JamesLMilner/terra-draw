@@ -7,7 +7,7 @@ import {
 	TerraDrawExtend,
 	GeoJSONStoreFeatures,
 } from "terra-draw";
-import L from "leaflet";
+import * as L from "leaflet";
 
 export const MockPointerEvent = () =>
 	({
@@ -87,6 +87,62 @@ describe("TerraDrawLeafletAdapter", () => {
 			expect(adapter.project).toBeDefined();
 			expect(adapter.unproject).toBeDefined();
 			expect(adapter.setCursor).toBeDefined();
+		});
+	});
+
+	describe("pointer events", () => {
+		let map: L.Map;
+		let handlers: TerraDrawExtend.TerraDrawCallbacks;
+
+		beforeEach(() => {
+			map = L.map(document.createElement("div")).setView([0, 0], 4);
+			handlers = callbacks();
+			new TerraDrawLeafletAdapter({ lib: L, map }).register(handlers);
+		});
+
+		afterEach(() => {
+			map.remove();
+		});
+
+		function click(target: Element) {
+			for (const type of ["pointerdown", "pointerup"]) {
+				target.dispatchEvent(
+					Object.assign(new MouseEvent(type, { bubbles: true }), {
+						isPrimary: true,
+					}),
+				);
+			}
+		}
+
+		it("still accepts clicks directly on the map container", () => {
+			click(map.getContainer());
+			expect(handlers.onClick).toHaveBeenCalledTimes(1);
+		});
+
+		it("accepts clicks on interactive polygons and canvas layers", () => {
+			const path = document.createElementNS(
+				"http://www.w3.org/2000/svg",
+				"path",
+			);
+			path.classList.add("leaflet-interactive");
+			map.getPanes().overlayPane.appendChild(path);
+			click(path);
+			const canvas = map
+				.createPane("basemap")
+				.appendChild(document.createElement("canvas"));
+			click(canvas);
+			expect(handlers.onClick).toHaveBeenCalledTimes(2);
+		});
+
+		it("ignores clicks on controls, popups and tooltips", () => {
+			click(map.getContainer().querySelector(".leaflet-control-zoom-in")!);
+			click(
+				map.getPanes().popupPane.appendChild(document.createElement("button")),
+			);
+			click(
+				map.getPanes().tooltipPane.appendChild(document.createElement("span")),
+			);
+			expect(handlers.onClick).not.toHaveBeenCalled();
 		});
 	});
 

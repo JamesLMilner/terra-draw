@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.4.1](https://github.com/JamesLMilner/terra-draw/compare/terra-draw-leaflet-adapter@1.4.0...terra-draw-leaflet-adapter@1.4.1) (2026-12-25)
+
+
+### fix
+
+* **terra-draw-leaflet-adapter:** avoid discarding pointer events when overlays are used (#1024) ([](https://github.com/JamesLMilner/terra-draw/commit/0a2e032965c5d04c537e2118cd95ccdc3ef9c33c)), closes [#1024](https://github.com/JamesLMilner/terra-draw/issues/1024)
+* **terra-draw-leaflet-adapter:** avoid importing Leaflet library to the adapter (#1004) ([](https://github.com/JamesLMilner/terra-draw/commit/8fe1b8ac8b29e481b8e4c8f6d600da668fe755a9)), closes [#1004](https://github.com/JamesLMilner/terra-draw/issues/1004)
+
 ## [1.4.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw-leaflet-adapter@1.3.0...terra-draw-leaflet-adapter@1.4.0) (2026-10-06)
 
 

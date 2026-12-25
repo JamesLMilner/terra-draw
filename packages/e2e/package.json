@@ -16,7 +16,7 @@
 	"dependencies": {
 		"leaflet": "1.9.4",
 		"terra-draw": "1.42.0",
-		"terra-draw-leaflet-adapter": "1.4.0"
+		"terra-draw-leaflet-adapter": "1.4.1"
 	},
 	"devDependencies": {
 		"@playwright/test": "1.65.1",

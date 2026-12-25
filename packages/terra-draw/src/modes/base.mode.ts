@@ -236,12 +236,15 @@ export abstract class TerraDrawBaseDrawMode<Styling extends CustomStyling> {
 			this.coordinatePrecision = config.coordinatePrecision;
 			this.undoRedoMaxStackSize = config.undoRedoMaxStackSize;
 
+			const mode = this;
 			this.registerBehaviors({
 				mode: config.mode,
 				store: this.store,
 				project: this.project,
 				unproject: this.unproject,
-				pointerDistance: this.pointerDistance,
+				get pointerDistance() {
+					return mode.pointerDistance;
+				},
 				coordinatePrecision: config.coordinatePrecision,
 				projection: this.projection,
 				undoRedoMaxStackSize: config.undoRedoMaxStackSize,
@@ -342,6 +345,7 @@ export abstract class TerraDrawBaseDrawMode<Styling extends CustomStyling> {
 	onDragStart(
 		_event: TerraDrawMouseEvent,
 		_setMapDraggability: (enabled: boolean) => void,
+		_pointerDown?: TerraDrawMouseEvent,
 	) {}
 	onDrag(
 		_event: TerraDrawMouseEvent,

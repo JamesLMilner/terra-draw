@@ -21,11 +21,11 @@ describe("Geometry", () => {
 			expect(result.geometry.type).toBe("Polygon");
 			expect(result.geometry.coordinates).toEqual([
 				[
-					[-5, -5],
-					[25, -5],
-					[25, 25],
-					[-5, 25],
-					[-5, -5],
+					[-20, -20],
+					[40, -20],
+					[40, 40],
+					[-20, 40],
+					[-20, -20],
 				],
 			]);
 		});

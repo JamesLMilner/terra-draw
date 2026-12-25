@@ -18,6 +18,23 @@ describe("PointSearchBehavior", () => {
 	});
 
 	describe("api", () => {
+		it("excludes points exactly at the radius", () => {
+			const config = MockBehaviorConfig("test");
+			config.store.create([
+				{
+					geometry: { type: "Point", coordinates: [0, 0] },
+					properties: { mode: "test" },
+				},
+			]);
+			const search = new PointSearchBehavior(
+				config,
+				new PixelDistanceBehavior(config),
+				new ClickBoundingBoxBehavior(config),
+			);
+			expect(
+				search.getNearestPointFeature(MockCursorEvent({ lng: 1, lat: 0 })),
+			).toBeUndefined();
+		});
 		it("getNearestPointFeature returns undefined when no features exist", () => {
 			const config = MockBehaviorConfig("test");
 

@@ -66,7 +66,9 @@ export class MidPointBehavior extends TerraDrawModeBehavior {
 			}
 		});
 
-		return closestMidPointId;
+		return closestMidPointId === undefined
+			? undefined
+			: { id: closestMidPointId, distance: closestMidPointDistance };
 	}
 
 	public insert({
@@ -142,6 +144,7 @@ export class MidPointBehavior extends TerraDrawModeBehavior {
 			featureCoordinates,
 			featureId: featureId,
 		});
+		return (midPointSegment as number) + 1;
 	}
 
 	public create({

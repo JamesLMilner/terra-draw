@@ -264,6 +264,7 @@ export interface TerraDrawCallbacks {
 	onDragStart: (
 		event: TerraDrawMouseEvent,
 		setMapDraggability: (enabled: boolean) => void,
+		pointerDown?: TerraDrawMouseEvent,
 	) => void;
 	onDrag: (
 		event: TerraDrawMouseEvent,

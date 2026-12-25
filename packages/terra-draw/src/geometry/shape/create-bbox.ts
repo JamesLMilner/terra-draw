@@ -13,7 +13,6 @@ export function createBBoxFromPoint({
 	unproject: Unproject;
 	pointerDistance: number;
 }) {
-	const halfDist = pointerDistance / 2;
 	const { x, y } = point;
 
 	return {
@@ -23,11 +22,11 @@ export function createBBoxFromPoint({
 			type: "Polygon",
 			coordinates: [
 				[
-					unproject(x - halfDist, y - halfDist), // TopLeft
-					unproject(x + halfDist, y - halfDist), // TopRight
-					unproject(x + halfDist, y + halfDist), // BottomRight
-					unproject(x - halfDist, y + halfDist), // BottomLeft
-					unproject(x - halfDist, y - halfDist), // TopLeft
+					unproject(x - pointerDistance, y - pointerDistance), // TopLeft
+					unproject(x + pointerDistance, y - pointerDistance), // TopRight
+					unproject(x + pointerDistance, y + pointerDistance), // BottomRight
+					unproject(x - pointerDistance, y + pointerDistance), // BottomLeft
+					unproject(x - pointerDistance, y - pointerDistance), // TopLeft
 				].map((c) => [c.lng, c.lat]),
 			],
 		},

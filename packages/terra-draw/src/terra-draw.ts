@@ -1458,8 +1458,8 @@ class TerraDraw {
 				this._mode.onKeyUp(event);
 				this.emitDrawingPushIfHistoryChanged(drawingHistoryBeforeKeyUp);
 			},
-			onDragStart: (event, setMapDraggability) => {
-				this._mode.onDragStart(event, setMapDraggability);
+			onDragStart: (event, setMapDraggability, pointerDown) => {
+				this._mode.onDragStart(event, setMapDraggability, pointerDown);
 			},
 			onDrag: (event, setMapDraggability) => {
 				this._mode.onDrag(event, setMapDraggability);

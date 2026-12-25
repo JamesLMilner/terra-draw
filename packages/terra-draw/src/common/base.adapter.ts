@@ -279,6 +279,7 @@ export abstract class TerraDrawBaseAdapter implements TerraDrawAdapter {
 							(enabled: boolean) => {
 								this.setDraggability.bind(this)(enabled);
 							},
+							this._lastDrawEvent,
 						);
 					} else if (this._dragState === "dragging") {
 						this._currentModeCallbacks.onDrag(drawEvent, (enabled: boolean) => {

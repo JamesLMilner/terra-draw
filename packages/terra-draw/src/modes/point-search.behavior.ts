@@ -37,7 +37,7 @@ export class PointSearchBehavior extends TerraDrawModeBehavior {
 
 			if (
 				distanceToFeature > distance ||
-				distanceToFeature > this.pointerDistance
+				distanceToFeature >= this.pointerDistance
 			) {
 				continue;
 			}

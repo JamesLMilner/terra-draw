@@ -1,4 +1,4 @@
-import { Polygon, Position } from "geojson";
+import { LineString, Polygon, Position } from "geojson";
 import { MockModeConfig } from "../../test/mock-mode-config";
 import { TerraDrawSelectMode } from "./select.mode";
 import { MockCursorEvent } from "../../test/mock-cursor-event";
@@ -94,6 +94,131 @@ describe("TerraDrawSelectMode", () => {
 					feature: {},
 				},
 			},
+		});
+	});
+
+	describe("pointerDistance", () => {
+		// MockModeConfig projects one degree to 40 pixels.
+		const at = (x: number, y = 0) =>
+			MockCursorEvent({ lng: x / 40, lat: y / 40 });
+		const feature = {
+			coordinates: { draggable: true, midpoints: { draggable: true } },
+		};
+		const selectLine = (width = 24) => {
+			setSelectMode({
+				pointerDistance: 10,
+				flags: { linestring: { feature } },
+			});
+			const id = addLineStringToStore([
+				[0, 0],
+				[width / 40, 0],
+			]);
+			selectMode.onClick(at(0));
+			return id;
+		};
+
+		it.each(["point", "linestring"])(
+			"selects a %s 7.5px away after increasing the radius",
+			(mode) => {
+				selectMode.updateOptions({ pointerDistance: 3 });
+				if (mode === "point") addPointToStore([0, 0]);
+				else
+					addLineStringToStore([
+						[-1, 0],
+						[1, 0],
+					]);
+				selectMode.onClick(at(0, 7.5));
+				expect(onSelect).not.toHaveBeenCalled();
+				selectMode.updateOptions({ pointerDistance: 10 });
+				selectMode.onClick(at(0, 7.5));
+				expect(onSelect).toHaveBeenCalledTimes(1);
+			},
+		);
+
+		it("keeps a selected polygon when clicking just outside a draggable vertex", () => {
+			setSelectMode({ pointerDistance: 10, flags: { polygon: { feature } } });
+			addPolygonToStore([
+				[0, 0],
+				[0, 1],
+				[1, 1],
+				[1, 0],
+				[0, 0],
+			]);
+			selectMode.onClick(at(20, 20));
+			selectMode.onMouseMove(at(-8));
+			expect(setCursor).toHaveBeenLastCalledWith("move");
+			selectMode.onClick(at(-8));
+			expect(onDeselect).not.toHaveBeenCalled();
+			selectMode.onClick(at(-10));
+			expect(onDeselect).toHaveBeenCalledTimes(1);
+		});
+
+		it("prefers the vertex on a tie for hover, click and drag", () => {
+			const id = selectLine();
+			selectMode.onMouseMove(at(6));
+			expect(setCursor).toHaveBeenLastCalledWith("move");
+			selectMode.onClick(at(6));
+			expect(onFinish).not.toHaveBeenCalled();
+			selectMode.onDragStart(at(6), jest.fn());
+			selectMode.onDrag(at(6, 10), jest.fn());
+			expect(store.getGeometryCopy<LineString>(id).coordinates).toEqual([
+				[0.15, 0.25],
+				[0.6, 0],
+			]);
+		});
+
+		it.each([true, false])(
+			"drags the closer midpoint in overlapping hit areas (hover %s)",
+			(hover) => {
+				const id = selectLine();
+				if (hover) {
+					selectMode.onMouseMove(at(8));
+					expect(setCursor).toHaveBeenLastCalledWith("crosshair");
+				}
+				selectMode.onDragStart(at(8), jest.fn());
+				selectMode.onDrag(at(12, 10), jest.fn());
+				expect(store.getGeometryCopy<LineString>(id).coordinates).toEqual([
+					[0, 0],
+					[0.3, 0.25],
+					[0.6, 0],
+				]);
+			},
+		);
+
+		it.each([true, false])(
+			"drags the inserted vertex after leaving the radius (hover %s)",
+			(hover) => {
+				const id = selectLine(80);
+				const press = at(40, 9);
+				if (hover) selectMode.onMouseMove(press);
+				selectMode.onDragStart(
+					at(40, 14),
+					jest.fn(),
+					hover ? undefined : press,
+				);
+				selectMode.onDrag(at(40, 20), jest.fn());
+				expect(store.getGeometryCopy<LineString>(id).coordinates).toEqual([
+					[0, 0],
+					[1, 0.5],
+					[2, 0],
+				]);
+			},
+		);
+
+		it("uses the smaller radius for hover, drag and click after registration", () => {
+			selectLine(80);
+			const event = at(40, 8);
+			selectMode.onMouseMove(event);
+			expect(setCursor).toHaveBeenLastCalledWith("crosshair");
+			selectMode.updateOptions({ pointerDistance: 3 });
+			const setDraggable = jest.fn();
+			selectMode.onDragStart(event, setDraggable);
+			expect(setDraggable).not.toHaveBeenCalled();
+			selectMode.onMouseMove(event);
+			expect(setCursor).not.toHaveBeenLastCalledWith("crosshair");
+			selectMode.onClick(event);
+			expect(onFinish).not.toHaveBeenCalled();
+			expect(onDeselect).toHaveBeenCalledTimes(1);
 		});
 	});
 
@@ -814,8 +939,8 @@ describe("TerraDrawSelectMode", () => {
 					setCursor.mockClear();
 
 					const event = MockCursorEvent({
-						lng: midPointCoordinate[0] + 0.00001,
-						lat: midPointCoordinate[1] + 0.00001,
+						lng: midPointCoordinate[0] + 9.9 / 40,
+						lat: midPointCoordinate[1],
 					});
 
 					// Move near an actual midpoint
@@ -3348,6 +3473,12 @@ describe("TerraDrawSelectMode", () => {
 			expect(setCursor).toHaveBeenCalledWith("grab");
 
 			setCursor.mockClear();
+			selectMode.onMouseMove(MockCursorEvent({ lng: 0, lat: 0 }));
+			// Resizing takes precedence when both actions are enabled.
+			expect(setCursor).toHaveBeenCalledWith("wait");
+			selectMode.updateOptions({
+				flags: { polygon: { feature: { coordinates: { draggable: true } } } },
+			});
 			selectMode.onMouseMove(MockCursorEvent({ lng: 0, lat: 0 }));
 			expect(setCursor).toHaveBeenCalledWith("pointer");
 

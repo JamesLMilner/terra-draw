@@ -180,14 +180,7 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 	private cursors: Required<Cursors> = defaultCursors;
 	private validations: Record<string, Validation> = {};
 
-	private dragTarget:
-		| { type: "none" }
-		| { type: "feature"; featureId: FeatureId }
-		| { type: "coordinate"; featureId: FeatureId; coordinateIndex: number }
-		| { type: "resize"; featureId: FeatureId; coordinateIndex: number }
-		| { type: "midpoint"; featureId: FeatureId; midPointId: FeatureId } = {
-		type: "none",
-	};
+	private hoverEvent?: TerraDrawMouseEvent;
 
 	// Behaviors
 	private selectionPoints!: SelectionPointBehavior;
@@ -389,7 +382,7 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 		this.selected = [];
 		this.selectionPoints.delete();
 		this.midPoints.delete();
-		this.dragTarget = { type: "none" };
+		this.hoverEvent = undefined;
 	}
 
 	private deleteSelected() {
@@ -403,37 +396,58 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 		}
 
 		this.selected = [];
-		this.dragTarget = { type: "none" };
+		this.hoverEvent = undefined;
 	}
 
 	private clearDragTargetAndCursor() {
-		this.dragTarget = { type: "none" };
+		this.hoverEvent = undefined;
 		this.setCursor(CursorValues.Unset);
 	}
 
-	private getSelectedFlags(featureId: FeatureId) {
-		const properties = this.readFeature.getProperties(featureId);
-		const modeFlags = this.flags[properties.mode as string];
+	private getHandle(
+		event: TerraDrawMouseEvent,
+		selectedId: FeatureId,
+		flags: ModeFlags["feature"],
+	) {
+		const coordinates = flags?.coordinates;
+		if (!coordinates) {
+			return;
+		}
+		const midpoint = coordinates.midpoints
+			? this.midPoints.getNearestMidPoint(event)
+			: undefined;
+		if (coordinates.draggable || coordinates.resizable) {
+			const { index, dist } = this.dragCoordinate.getDraggable(
+				event,
+				selectedId,
+			);
+			// Prefer an existing vertex on ties to avoid accidental insertion.
+			if (index !== -1 && (!midpoint || dist <= midpoint.distance)) {
+				return {
+					type: coordinates.resizable
+						? ("resize" as const)
+						: ("coordinate" as const),
+					index,
+				};
+			}
+		}
+		if (midpoint) {
+			return { type: "midpoint" as const, midPointId: midpoint.id };
+		}
+	}
 
-		const featureFlags = modeFlags?.feature;
+	private getFeatureFlags(id: FeatureId) {
+		const { mode } = this.readFeature.getProperties(id);
+		return this.flags[mode as string]?.feature;
+	}
 
-		const coordinatesFlags = featureFlags?.coordinates;
-		const midpointsDraggable =
-			typeof coordinatesFlags?.midpoints === "object" &&
-			coordinatesFlags.midpoints.draggable;
-
-		const hasDraggableFlags =
-			featureFlags &&
-			(featureFlags.draggable ||
-				coordinatesFlags?.draggable ||
-				coordinatesFlags?.resizable ||
-				midpointsDraggable);
-
-		return {
-			featureFlags,
-			coordinatesFlags,
-			hasDraggableFlags,
-		};
+	private insertMidpoint(featureId: FeatureId, midPointId: FeatureId) {
+		const index = this.midPoints.insert({ featureId, midPointId });
+		this.onFinish(featureId, {
+			action: FinishActions.InsertMidpoint,
+			mode: this.mode,
+		});
+		return index;
 	}
 
 	private onRightClick(event: TerraDrawMouseEvent) {
@@ -644,51 +658,25 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 	}
 
 	private onLeftClick(event: TerraDrawMouseEvent) {
+		const selectedId = this.selected[0];
+		if (selectedId !== undefined) {
+			const handle = this.getHandle(
+				event,
+				selectedId,
+				this.getFeatureFlags(selectedId),
+			);
+			if (handle?.type === "midpoint") {
+				this.insertMidpoint(selectedId, handle.midPointId);
+				return;
+			}
+			if (handle) {
+				return;
+			}
+		}
 		const { clickedFeature } = this.featuresAtMouseEvent.find(
 			event,
 			this.selected.length > 0,
 		);
-
-		const midPointClicked = this.midPoints.getNearestMidPoint(event);
-
-		const selectedId = this.selected[0];
-
-		if (selectedId) {
-			const { featureFlags } = this.getSelectedFlags(selectedId);
-
-			if (featureFlags?.coordinates?.midpoints && midPointClicked) {
-				// If coordinates are draggable we want to check if the click is closer to a coordinate than the midpoint,
-				// if it is we don't want to trigger the midpoint drag
-				if (featureFlags.coordinates.draggable) {
-					const closestMidPointDistance = this.pixelDistance.measure(
-						event,
-						this.readFeature.getGeometry<Point>(midPointClicked).coordinates,
-					);
-					const { dist: dragCoordinateDistance } =
-						this.dragCoordinate.getDraggable(event, selectedId);
-
-					if (
-						dragCoordinateDistance !== undefined &&
-						closestMidPointDistance > dragCoordinateDistance
-					) {
-						return;
-					}
-				}
-
-				this.midPoints.insert({
-					featureId: selectedId,
-					midPointId: midPointClicked as FeatureId,
-				});
-
-				this.onFinish(this.selected[0], {
-					action: FinishActions.InsertMidpoint,
-					mode: this.mode,
-				});
-
-				return;
-			}
-		}
-
 		if (clickedFeature?.id) {
 			if (this.allowManualSelection) {
 				this.select(clickedFeature.id, true);
@@ -714,6 +702,7 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 
 	/** @internal */
 	onClick(event: TerraDrawMouseEvent) {
+		this.hoverEvent = undefined;
 		if (
 			(event.button === "right" &&
 				this.allowPointerEvent(this.pointerEvents.rightClick, event)) ||
@@ -804,6 +793,7 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 	onDragStart(
 		event: TerraDrawMouseEvent,
 		setMapDraggability: (enabled: boolean) => void,
+		pointerDown?: TerraDrawMouseEvent,
 	) {
 		if (!this.allowPointerEvent(this.pointerEvents.onDragStart, event)) {
 			return;
@@ -816,114 +806,36 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 			return;
 		}
 
-		// If the selected feature is not draggable
-		// don't do anything
-		const { featureFlags, coordinatesFlags, hasDraggableFlags } =
-			this.getSelectedFlags(selectedId);
-
-		if (!hasDraggableFlags) {
-			return;
-		}
-
+		// The first movement can already be outside the handle radius. Older
+		// adapters may only supply the last hover position before dragging.
+		const origin = pointerDown ?? this.hoverEvent ?? event;
+		this.hoverEvent = undefined;
+		const flags = this.getFeatureFlags(selectedId);
+		const handle = this.getHandle(origin, selectedId, flags);
+		const midpoints = flags?.coordinates?.midpoints;
 		this.dragEventCount = 0;
-
-		const pointerOverTarget =
-			this.dragTarget.type !== "none" &&
-			this.dragTarget.featureId === selectedId
-				? this.dragTarget
-				: { type: "none" as const };
-
-		const draggableCoordinateIndex =
-			pointerOverTarget.type === "coordinate"
-				? pointerOverTarget.coordinateIndex
-				: this.dragCoordinate.getDraggableIndex(event, selectedId);
-
-		const resizableCoordinateIndex =
-			pointerOverTarget.type === "resize"
-				? pointerOverTarget.coordinateIndex
-				: this.dragCoordinateResizeFeature.getDraggableIndex(event, selectedId);
-
-		const resizableCoordinate =
-			coordinatesFlags?.resizable && resizableCoordinateIndex !== -1;
-
-		const draggableCoordinate =
-			coordinatesFlags?.draggable && draggableCoordinateIndex !== -1;
-
-		const draggableMidPoint =
-			coordinatesFlags &&
-			typeof coordinatesFlags.midpoints === "object" &&
-			coordinatesFlags.midpoints.draggable;
-
-		const draggableFeature =
-			featureFlags?.draggable &&
-			(pointerOverTarget.type === "feature" ||
-				this.dragFeature.canDrag(event, selectedId));
-
-		// Resize Coordinate
-		if (resizableCoordinate) {
-			this.setCursor(this.cursors.dragStart);
-
-			this.dragCoordinateResizeFeature.startDragging(
-				selectedId,
-				resizableCoordinateIndex,
-			);
-
-			setMapDraggability(false);
-			return;
-		}
-
-		// Drag Coordinate
-		if (draggableCoordinate) {
-			this.setCursor(this.cursors.dragStart);
-
-			this.dragCoordinate.startDragging(selectedId, draggableCoordinateIndex);
-
-			setMapDraggability(false);
-			return;
-		}
-
-		// Dragging Midpoint
-		if (draggableMidPoint) {
-			const draggedMidPointId =
-				pointerOverTarget.type === "midpoint"
-					? pointerOverTarget.midPointId
-					: this.midPoints.getNearestMidPoint(event);
-
-			if (this.selected.length && draggedMidPointId) {
-				// We insert the midpoint first
-				this.midPoints.insert({
-					featureId: selectedId,
-					midPointId: draggedMidPointId,
-				});
-
-				this.onFinish(this.selected[0], {
-					action: FinishActions.InsertMidpoint,
-					mode: this.mode,
-				});
-
-				const draggableCoordinateIndexAfterInsert =
-					this.dragCoordinate.getDraggableIndex(event, selectedId);
-
-				this.dragCoordinate.startDragging(
-					selectedId,
-					draggableCoordinateIndexAfterInsert,
-				);
-
-				setMapDraggability(false);
-
-				return;
-			}
-		}
-
-		// Drag Feature
-		if (draggableFeature) {
-			this.setCursor(this.cursors.dragStart);
+		if (handle?.type === "resize") {
+			this.dragCoordinateResizeFeature.startDragging(selectedId, handle.index);
+		} else if (handle?.type === "coordinate") {
+			this.dragCoordinate.startDragging(selectedId, handle.index);
+		} else if (
+			handle?.type === "midpoint" &&
+			typeof midpoints === "object" &&
+			midpoints.draggable
+		) {
+			const index = this.insertMidpoint(selectedId, handle.midPointId);
+			this.dragCoordinate.startDragging(selectedId, index);
+		} else if (
+			flags?.draggable &&
+			this.dragFeature.canDrag(origin, selectedId)
+		) {
 			this.dragFeature.startDragging(event, selectedId);
-			setMapDraggability(false);
+		} else {
+			this.setCursor(CursorValues.Unset);
 			return;
 		}
-
-		this.setCursor(CursorValues.Unset);
+		this.setCursor(this.cursors.dragStart);
+		setMapDraggability(false);
 	}
 
 	/** @internal */
@@ -1081,81 +993,21 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 			return;
 		}
 
-		const { featureFlags } = this.getSelectedFlags(selectedId);
-		if (!featureFlags) {
-			this.clearDragTargetAndCursor();
-			return;
-		}
-
-		let nearbyMidPoint: FeatureId | undefined = undefined;
-		const coordinatesFlags = featureFlags.coordinates;
-
-		if (coordinatesFlags?.midpoints) {
-			nearbyMidPoint = this.midPoints.getNearestMidPoint(event);
-			if (nearbyMidPoint) {
-				this.dragTarget = {
-					type: "midpoint",
-					featureId: selectedId,
-					midPointId: nearbyMidPoint,
-				};
-				this.setCursor(this.cursors.insertMidpoint);
-				// We don't return here because we want to check if a coordinate or resize handle is closer.
-				// If it is, we want to give priority to dragging that target over inserting a midpoint.
-			}
-		}
-
-		if (coordinatesFlags && coordinatesFlags.draggable) {
-			const { index, dist: closestDraggableCoordinateDistance } =
-				this.dragCoordinate.getDraggable(event, selectedId);
-
-			if (index > -1) {
-				if (nearbyMidPoint) {
-					const closestMidPointDistance = this.pixelDistance.measure(
-						event,
-						this.readFeature.getGeometry<Point>(nearbyMidPoint).coordinates,
-					);
-					if (closestMidPointDistance < closestDraggableCoordinateDistance) {
-						return;
-					}
-				}
-
-				this.dragTarget = {
-					type: "coordinate",
-					featureId: selectedId,
-					coordinateIndex: index,
-				};
-				this.setCursor(this.getPointerOverCoordinateCursor());
-				return;
-			}
-		}
-
-		if (coordinatesFlags && coordinatesFlags.resizable) {
-			const index = this.dragCoordinateResizeFeature.getDraggableIndex(
-				event,
-				selectedId,
-			);
-			if (index > -1) {
-				this.dragTarget = {
-					type: "resize",
-					featureId: selectedId,
-					coordinateIndex: index,
-				};
-				this.setCursor(this.getPointerOverResizeHandleCursor());
-				return;
-			}
-		}
-
-		if (featureFlags.draggable && this.dragFeature.canDrag(event, selectedId)) {
-			if (nearbyMidPoint) {
-				return;
-			}
-
-			this.dragTarget = { type: "feature", featureId: selectedId };
+		const flags = this.getFeatureFlags(selectedId);
+		const handle = this.getHandle(event, selectedId, flags);
+		this.hoverEvent = event;
+		if (handle?.type === "midpoint") {
+			this.setCursor(this.cursors.insertMidpoint);
+		} else if (handle?.type === "coordinate") {
+			this.setCursor(this.getPointerOverCoordinateCursor());
+		} else if (handle?.type === "resize") {
+			this.setCursor(this.getPointerOverResizeHandleCursor());
+		} else if (
+			flags?.draggable &&
+			this.dragFeature.canDrag(event, selectedId)
+		) {
 			this.setCursor(this.getPointerOverFeatureCursor());
-			return;
-		}
-
-		if (!nearbyMidPoint) {
+		} else {
 			this.clearDragTargetAndCursor();
 		}
 	}

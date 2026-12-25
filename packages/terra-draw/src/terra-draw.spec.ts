@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { Polygon } from "geojson";
+import { TerraDrawBaseAdapter } from "./common/base.adapter";
 import {
 	COMMON_PROPERTIES,
 	SELECT_PROPERTIES,
@@ -3798,7 +3799,100 @@ describe("Terra Draw", () => {
 		});
 	});
 
+	it("uses the pointerdown position for midpoint drags without hover", () => {
+		const element = document.createElement("div");
+		const pointerAdapter = new TerraDrawTestAdapter({ lib: {} });
+		pointerAdapter.getMapEventElement = () => element;
+		pointerAdapter.getLngLatFromEvent = (event) => ({
+			lng: event.clientX,
+			lat: event.clientY,
+		});
+		// Use the actual DOM listeners instead of the test adapter's stub.
+		pointerAdapter.register = TerraDrawBaseAdapter.prototype.register;
+		const draw = new TerraDraw({
+			adapter: pointerAdapter,
+			modes: [
+				new TerraDrawLineStringMode(),
+				new TerraDrawSelectMode({
+					pointerDistance: 10,
+					flags: {
+						linestring: {
+							feature: { coordinates: { midpoints: { draggable: true } } },
+						},
+					},
+				}),
+			],
+		});
+		draw.start();
+		const [line] = draw.addFeatures([
+			{
+				type: "Feature",
+				geometry: {
+					type: "LineString",
+					coordinates: [
+						[0, 0],
+						[80, 0],
+					],
+				},
+				properties: { mode: "linestring" },
+			},
+		]);
+		draw.selectFeature(line.id as FeatureId);
+		const dispatch = (type: string, y: number) => {
+			const event = new MouseEvent(type, { clientX: 40, clientY: y });
+			Object.defineProperty(event, "isPrimary", { value: true });
+			element.dispatchEvent(event);
+		};
+		dispatch("pointerdown", 9);
+		dispatch("pointermove", 14);
+		dispatch("pointermove", 20);
+		dispatch("pointerup", 20);
+		expect(
+			draw.getSnapshotFeature(line.id as FeatureId)?.geometry.coordinates,
+		).toEqual([
+			[0, 0],
+			[40, 20],
+			[80, 0],
+		]);
+		draw.stop();
+	});
+
 	describe("getFeaturesAtLngLat", () => {
+		it("uses a circular pixel radius for public feature queries", () => {
+			const draw = new TerraDraw({
+				adapter,
+				modes: [new TerraDrawPointMode(), new TerraDrawLineStringMode()],
+			});
+			draw.start();
+			draw.addFeatures([
+				{
+					type: "Feature",
+					geometry: { type: "Point", coordinates: [0, 0] },
+					properties: { mode: "point" },
+				},
+				{
+					type: "Feature",
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[-20, 0],
+							[20, 0],
+						],
+					},
+					properties: { mode: "linestring" },
+				},
+			]);
+			const query = (lng: number, lat: number) =>
+				draw
+					.getFeaturesAtLngLat({ lng, lat }, { pointerDistance: 10 })
+					.map((f) => f.geometry.type)
+					.sort();
+			expect(query(0, 9.9)).toEqual(["LineString", "Point"]);
+			expect(query(7, 7)).toEqual(["LineString", "Point"]);
+			expect(query(8, 8)).toEqual(["LineString"]);
+			expect(query(0, 10)).toEqual([]);
+		});
+
 		it("gets features at a given longitude and latitude", () => {
 			const draw = new TerraDraw({
 				adapter,

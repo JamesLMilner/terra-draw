@@ -75,6 +75,10 @@ export abstract class TerraDrawBaseAdapter implements TerraDrawAdapter {
 		eventType?: TerraDrawHandledEvents,
 	): HTMLElement;
 
+	protected isMapPointerUpTarget(target: EventTarget | null) {
+		return target === this.getMapEventElement("pointerup");
+	}
+
 	protected getButton(event: PointerEvent | MouseEvent) {
 		if (event.button === -1) {
 			return "neither";
@@ -324,7 +328,7 @@ export abstract class TerraDrawBaseAdapter implements TerraDrawAdapter {
 						return;
 					}
 
-					if (event.target !== this.getMapEventElement("pointerup")) {
+					if (!this.isMapPointerUpTarget(event.target)) {
 						return;
 					}
 

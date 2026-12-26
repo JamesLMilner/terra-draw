@@ -1,4 +1,4 @@
-import { Feature, Polygon } from "geojson";
+import { Feature, Polygon, Position } from "geojson";
 import { selfIntersects } from "./self-intersects";
 
 describe("Geometry", () => {
@@ -102,6 +102,28 @@ describe("Geometry", () => {
 					}),
 				).toBe(true);
 			});
+
+			it("does not treat edges that only share an end vertex as intersecting", () => {
+				// Two triangles that only share the vertex [2, 2]
+				const ring: Position[] = [
+					[0, 0],
+					[4, 0],
+					[2, 2],
+					[0, 4],
+					[4, 4],
+					[2, 2],
+					[0, 0],
+				];
+
+				const toFeature = (coordinates: Position[]): Feature<Polygon> => ({
+					type: "Feature",
+					properties: {},
+					geometry: { type: "Polygon", coordinates: [coordinates] },
+				});
+
+				expect(selfIntersects(toFeature(ring))).toBe(false);
+				expect(selfIntersects(toFeature([...ring].reverse()))).toBe(false);
+			});
 		});
 
 		describe("linestring", () => {
@@ -135,6 +157,24 @@ describe("Geometry", () => {
 					},
 				}),
 			).toBe(true);
+		});
+
+		it("does not treat a revisited vertex as an intersection for a linestring", () => {
+			expect(
+				selfIntersects({
+					type: "Feature",
+					properties: {},
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[0, 0],
+							[2, 2],
+							[4, 0],
+							[2, 2],
+						],
+					},
+				}),
+			).toBe(false);
 		});
 	});
 });

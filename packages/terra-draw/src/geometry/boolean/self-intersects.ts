@@ -133,7 +133,7 @@ function intersect(
 		equalArrays(start0, start1) ||
 		equalArrays(start0, end1) ||
 		equalArrays(end0, start1) ||
-		equalArrays(end1, start1)
+		equalArrays(end0, end1)
 	) {
 		return null;
 	}

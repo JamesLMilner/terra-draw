@@ -135,7 +135,7 @@ export class GeoJSONSourceCache {
 				dirty.add(type);
 			}
 		}
-		for (const type of dirty) {
+		dirty.forEach((type) => {
 			// Remove before calling map code so a nested update cannot retry this write.
 			dirty.delete(type);
 			try {
@@ -144,6 +144,6 @@ export class GeoJSONSourceCache {
 				dirty.add(type);
 				throw error;
 			}
-		}
+		});
 	}
 }

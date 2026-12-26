@@ -188,13 +188,11 @@ export abstract class TerraDrawFrameAdapter
 
 		const seedStart = changes.unchanged.length;
 		// Seed only IDs that were not supplied by a change or an earlier paint.
-		if (frame.unchanged) {
-			for (const [id, feature] of frame.unchanged) {
-				if (!frame.ids.has(id) && !rendered.has(id)) {
-					changes.unchanged.push(feature);
-				}
+		frame.unchanged?.forEach((feature, id) => {
+			if (!frame.ids.has(id) && !rendered.has(id)) {
+				changes.unchanged.push(feature);
 			}
-		}
+		});
 
 		if (
 			frame.restyle ||

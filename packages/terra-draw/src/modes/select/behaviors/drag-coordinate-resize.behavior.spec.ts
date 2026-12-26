@@ -342,6 +342,29 @@ describe("DragCoordinateResizeBehavior", () => {
 						expect(config.store.updateGeometry).toHaveBeenCalledTimes(1);
 					});
 
+					it("scales the Polygon so the dragged coordinate follows the cursor", () => {
+						const id = createStorePolygon(config, [
+							[
+								[0, 0],
+								[0, 2],
+								[2, 2],
+								[2, 0],
+								[0, 0],
+							],
+						]);
+
+						dragMaintainedShapeBehavior.startDragging(id, 0);
+
+						dragMaintainedShapeBehavior.drag(
+							MockCursorEvent({ lng: -2, lat: -2 }),
+							"center",
+						);
+
+						const geometry = readFeatureBehavior.getGeometry<Polygon>(id);
+
+						expect(geometry.coordinates[0][0]).toStrictEqual([-2, -2]);
+					});
+
 					it("does not update the Polygon for an invalid drag direction", () => {
 						const id = createStorePolygon(config);
 
@@ -464,6 +487,37 @@ describe("DragCoordinateResizeBehavior", () => {
 						);
 
 						expect(config.store.updateGeometry).toHaveBeenCalledTimes(1);
+					});
+
+					it("scales the Polygon so the dragged coordinate follows the cursor", () => {
+						const id = createStorePolygon(config, [
+							[
+								[0, 0],
+								[0, 1],
+								[1, 1],
+								[1, 0],
+								[0, 0],
+							],
+						]);
+
+						dragMaintainedShapeBehavior.startDragging(id, 0);
+
+						dragMaintainedShapeBehavior.drag(
+							MockCursorEvent({ lng: -1, lat: -1 }),
+							"opposite",
+						);
+
+						const geometry = readFeatureBehavior.getGeometry<Polygon>(id);
+
+						expect(geometry.coordinates).toStrictEqual([
+							[
+								[-1, -1],
+								[-1, 1],
+								[1, 1],
+								[1, -1],
+								[-1, -1],
+							],
+						]);
 					});
 
 					it("updates selection points, midpoints, and coordinate points when resizing", () => {

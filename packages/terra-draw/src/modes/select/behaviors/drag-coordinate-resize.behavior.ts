@@ -468,23 +468,25 @@ export class DragCoordinateResizeBehavior extends TerraDrawModeBehavior {
 		}
 
 		let xScale = 1;
+		const currentDistanceX = webMercatorOrigin.x - webMercatorSelected.x;
 		if (
 			cursorDistanceX !== 0 &&
+			currentDistanceX !== 0 &&
 			closestBBoxIndex !== 1 &&
 			closestBBoxIndex !== 5
 		) {
-			const currentDistanceX = webMercatorOrigin.x - webMercatorSelected.x;
-			xScale = 1 - (currentDistanceX - cursorDistanceX) / cursorDistanceX;
+			xScale = 1 - (currentDistanceX - cursorDistanceX) / currentDistanceX;
 		}
 
 		let yScale = 1;
+		const currentDistanceY = webMercatorOrigin.y - webMercatorSelected.y;
 		if (
 			cursorDistanceY !== 0 &&
+			currentDistanceY !== 0 &&
 			closestBBoxIndex !== 3 &&
 			closestBBoxIndex !== 7
 		) {
-			const currentDistanceY = webMercatorOrigin.y - webMercatorSelected.y;
-			yScale = 1 - (currentDistanceY - cursorDistanceY) / cursorDistanceY;
+			yScale = 1 - (currentDistanceY - cursorDistanceY) / currentDistanceY;
 		}
 
 		if (!this.validateScale(xScale, yScale)) {

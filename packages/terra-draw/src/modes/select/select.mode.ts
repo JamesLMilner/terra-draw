@@ -1014,7 +1014,7 @@ export class TerraDrawSelectMode extends TerraDrawBaseSelectMode<SelectionStylin
 
 	/** @internal */
 	styleFeature(feature: GeoJSONStoreFeatures): TerraDrawAdapterStyling {
-		const styles = { ...getDefaultStyling() };
+		const styles = getDefaultStyling();
 
 		if (
 			feature.properties.mode === this.mode &&

@@ -235,24 +235,59 @@ class TerraDraw {
 			idStrategy: options.idStrategy ? options.idStrategy : undefined,
 		});
 
-		const getChanged = (
+		let frameStyles: TerraDrawStylingFunction | undefined;
+		let styledMode: string | undefined;
+		const getFrameStyles = () => {
+			// Cache dispatch functions only. Each call still evaluates current mode styles.
+			if (!frameStyles || styledMode !== this._mode.mode) {
+				frameStyles = this.getModeStyles();
+				styledMode = this._mode.mode;
+			}
+			return frameStyles;
+		};
+
+		// NOTE: Older and custom adapters may only support render() with full snapshots.
+		const renderFromStore =
+			typeof this._adapter.renderFromStore === "function"
+				? this._adapter.renderFromStore.bind(this._adapter)
+				: undefined;
+
+		const render = (
 			ids: FeatureId[],
-		): {
-			changed: GeoJSONStoreFeatures[];
-			unchanged: GeoJSONStoreFeatures[];
-		} => {
+			event: "create" | "update" | "delete" | "styling",
+		) => {
+			if (!this._enabled) {
+				return;
+			}
+
+			if (renderFromStore) {
+				renderFromStore({
+					ids,
+					restyle: event === "styling",
+					store: this._store,
+					getStyles: getFrameStyles,
+				});
+				return;
+			}
+
+			const changedIds = new Set(ids);
 			const changed: GeoJSONStoreFeatures[] = [];
-
-			const unchanged = this._store.copyAll().filter((f) => {
-				if (ids.includes(f.id as string)) {
-					changed.push(f);
-					return false;
+			const unchanged = this._store.copyAll().filter((feature) => {
+				if (!changedIds.has(feature.id as FeatureId)) {
+					return true;
 				}
-
-				return true;
+				changed.push(feature);
+				return false;
 			});
-
-			return { changed, unchanged };
+			this._adapter.render(
+				{
+					created: event === "create" ? changed : [],
+					updated: event === "update" ? changed : [],
+					deletedIds: event === "delete" ? ids : [],
+					unchanged,
+				},
+				this.getModeStyles(),
+			);
 		};
 
 		const onFinish = (finishedId: FeatureId, context: OnFinishContext) => {
@@ -282,39 +317,7 @@ class TerraDraw {
 
 			this.emitDrawingPushIfHistoryChangedFromLastSnapshot();
 
-			const { changed, unchanged } = getChanged(ids);
-
-			if (event === "create") {
-				this._adapter.render(
-					{
-						created: changed,
-						deletedIds: [],
-						unchanged,
-						updated: [],
-					},
-					this.getModeStyles(),
-				);
-			} else if (event === "update") {
-				this._adapter.render(
-					{
-						created: [],
-						deletedIds: [],
-						unchanged,
-						updated: changed,
-					},
-					this.getModeStyles(),
-				);
-			} else if (event === "delete") {
-				this._adapter.render(
-					{ created: [], deletedIds: ids, unchanged, updated: [] },
-					this.getModeStyles(),
-				);
-			} else if (event === "styling") {
-				this._adapter.render(
-					{ created: [], deletedIds: [], unchanged, updated: [] },
-					this.getModeStyles(),
-				);
-			}
+			render(ids, event);
 		};
 
 		const onSelect = (selectedId: string) => {
@@ -326,12 +329,7 @@ class TerraDraw {
 				listener(selectedId);
 			});
 
-			const { changed, unchanged } = getChanged([selectedId]);
-
-			this._adapter.render(
-				{ created: [], deletedIds: [], unchanged, updated: changed },
-				this.getModeStyles(),
-			);
+			render([selectedId], "update");
 		};
 
 		const onDeselect = (deselectedId: string) => {
@@ -343,22 +341,7 @@ class TerraDraw {
 				listener(deselectedId);
 			});
 
-			const { changed, unchanged } = getChanged([deselectedId]);
-
-			// onDeselect can be called after a delete call which means that
-			// you are deselecting a feature that has been deleted. We
-			// double check here to ensure that the feature still exists.
-			if (changed) {
-				this._adapter.render(
-					{
-						created: [],
-						deletedIds: [],
-						unchanged,
-						updated: changed,
-					},
-					this.getModeStyles(),
-				);
-			}
+			render([deselectedId], "update");
 		};
 
 		// Register stores and callbacks
@@ -529,13 +512,11 @@ class TerraDraw {
 					activeSelectMode &&
 					feature.properties[SELECT_PROPERTIES.SELECTED]
 				) {
-					return this._modes[activeSelectMode].styleFeature.bind(
-						this._modes[activeSelectMode],
-					)(feature);
+					return this._modes[activeSelectMode].styleFeature(feature);
 				}
 
 				// Otherwise use regular styling
-				return this._modes[mode].styleFeature.bind(this._modes[mode])(feature);
+				return this._modes[mode].styleFeature(feature);
 			};
 		});
 		return modeStyles;

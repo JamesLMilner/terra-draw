@@ -38,3 +38,12 @@ npm run storybook:test
 ## CI
 
 Storybook build and the smoke tests run on CI via GitHub Actions. This ensures that all stories can be built and also load without any error. These two practices in conjunction with broader CI steps help ensure that that Terra Draw is working as intended and regressions have not been introduced.
+
+## Measuring rendering performance
+
+Open **Rendering Performance** under any adapter. Choose a point count, the number of geometry updates per animation frame and whether those updates affect one point or distinct points. Let the map tiles load, click **Run 5 seconds** and keep the tab visible. Use **Stop** to end a run early.
+
+- **Frame rate** measures animation callbacks per second. The browser and display can limit this rate.
+- **p95 interval** is the 95th percentile of the time between callbacks, including deferred rendering and other browser work.
+- **Mean burst** measures the synchronous time to generate and submit one frame's updates. Deferred rendering falls outside this measurement.
+- **Updates** counts geometry updates submitted during the run. Faster runs submit more bursts in the same time.

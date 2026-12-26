@@ -20,6 +20,6 @@ export class TerraDrawStaticMode extends TerraDrawBaseDrawMode<StaticModeStyling
 	onMouseMove() {}
 	cleanUp() {}
 	styleFeature() {
-		return { ...getDefaultStyling() };
+		return getDefaultStyling();
 	}
 }

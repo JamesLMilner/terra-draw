@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.42.1](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.42.0...terra-draw@1.42.1) (2026-12-26)
+
+
+### chore
+
+* **terra-draw:** add an AI Policy for contributions (#1030) ([](https://github.com/JamesLMilner/terra-draw/commit/43a17ff0a715e12b7eb187082d6c4b5fef075661)), closes [#1030](https://github.com/JamesLMilner/terra-draw/issues/1030)
+* **terra-draw:** fix PR template comment (#1033) ([](https://github.com/JamesLMilner/terra-draw/commit/26f9a2183c5e11cbc55c096f2e1b4e77984d1411)), closes [#1033](https://github.com/JamesLMilner/terra-draw/issues/1033)
+
+
+### ci
+
+* **terra-draw:** avoid full playwright download for Storybook smoke tests (#1034) ([](https://github.com/JamesLMilner/terra-draw/commit/e5b668c0e95f30b6abc1f30828f4a72fed649edc)), closes [#1034](https://github.com/JamesLMilner/terra-draw/issues/1034)
+* **terra-draw:** improve performance of e2e test suite to decrease job time (#1032) ([](https://github.com/JamesLMilner/terra-draw/commit/7eeb409239d746c83e01814cb101e610b8a2955a)), closes [#1032](https://github.com/JamesLMilner/terra-draw/issues/1032)
+
+
+### fix
+
+* **terra-draw:** ensure cursor tracks correctly when dragging coordinates (#1031) ([](https://github.com/JamesLMilner/terra-draw/commit/2732c1cb5eedc7f34a4da270a91eb05630fd5163)), closes [#1031](https://github.com/JamesLMilner/terra-draw/issues/1031)
+* **terra-draw:** find the center of small polygons precisely (#1029) ([](https://github.com/JamesLMilner/terra-draw/commit/b4d5d3cd5123ad302bedf202f25b56b70bf9cabd)), closes [#1029](https://github.com/JamesLMilner/terra-draw/issues/1029)
+
 ## [1.42.0](https://github.com/JamesLMilner/terra-draw/compare/terra-draw@1.41.1...terra-draw@1.42.0) (2026-12-25)
 
 

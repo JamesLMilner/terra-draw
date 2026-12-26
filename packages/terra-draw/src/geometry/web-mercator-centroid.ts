@@ -35,9 +35,15 @@ function calculatePolygonCentroid(
 
 	const n = webMercatorCoordinates.length;
 
+	// Measure from the first coordinate. Web Mercator values are in the millions,
+	// so the cross products of a small polygon would lose all their precision.
+	const [originX, originY] = webMercatorCoordinates[0];
+
 	for (let i = 0; i < n - 1; i++) {
-		const [x1, y1] = webMercatorCoordinates[i];
-		const [x2, y2] = webMercatorCoordinates[i + 1];
+		const x1 = webMercatorCoordinates[i][0] - originX;
+		const y1 = webMercatorCoordinates[i][1] - originY;
+		const x2 = webMercatorCoordinates[i + 1][0] - originX;
+		const y2 = webMercatorCoordinates[i + 1][1] - originY;
 
 		const crossProduct = x1 * y2 - x2 * y1;
 		area += crossProduct;
@@ -49,7 +55,7 @@ function calculatePolygonCentroid(
 	centroidX /= 6 * area;
 	centroidY /= 6 * area;
 
-	return { x: centroidX, y: centroidY };
+	return { x: originX + centroidX, y: originY + centroidY };
 }
 
 function calculateLineStringMidpoint(lineString: Position[]): CartesianPoint {

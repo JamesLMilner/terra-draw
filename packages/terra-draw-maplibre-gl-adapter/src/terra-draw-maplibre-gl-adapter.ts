@@ -33,9 +33,6 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		this._map = config.map as MaplibreMap;
 		this._container = this._map.getContainer();
 
-		// We want to respect the initial map settings
-		this._initialDragRotate = this._map.dragRotate.isEnabled();
-		this._initialDragPan = this._map.dragPan.isEnabled();
 		this._renderBeforeLayerId = config.renderBelowLayerId;
 		this._prefixId = config.prefixId || "td";
 	}
@@ -77,8 +74,8 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 
 	private _renderBeforeLayerId: string | undefined;
 	private _prefixId: string;
-	private _initialDragPan: boolean;
-	private _initialDragRotate: boolean;
+	private _disabledDragPan: boolean = false;
+	private _disabledDragRotate: boolean = false;
 	private _nextRender: number | undefined;
 	private _map: MaplibreMap;
 	private _container: HTMLElement;
@@ -356,25 +353,31 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	}
 
 	/**
-	 * Enables or disables the draggable functionality of the map.
-	 * @param enabled Set to true to enable map dragging, or false to disable it.
+	 * Enables or disables the draggable functionality of the map. Enabling only restores the
+	 * interactions that were previously disabled by this method, so that any changes made to
+	 * the map settings outside of Terra Draw are respected.
+	 * @param enabled Set to true to restore map dragging, or false to disable it.
 	 */
 	public setDraggability(enabled: boolean) {
+		// MapLibre GL has both drag rotation and drag panning interactions
+		// hence having to enable/disable both
 		if (enabled) {
-			// MapLibre GL has both drag rotation and drag panning interactions
-			// hence having to enable/disable both
-			if (this._initialDragRotate) {
+			if (this._disabledDragRotate) {
 				this._map.dragRotate.enable();
+				this._disabledDragRotate = false;
 			}
-			if (this._initialDragPan) {
+			if (this._disabledDragPan) {
 				this._map.dragPan.enable();
+				this._disabledDragPan = false;
 			}
 		} else {
-			if (this._initialDragRotate) {
+			if (this._map.dragRotate.isEnabled()) {
 				this._map.dragRotate.disable();
+				this._disabledDragRotate = true;
 			}
-			if (this._initialDragPan) {
+			if (this._map.dragPan.isEnabled()) {
 				this._map.dragPan.disable();
+				this._disabledDragPan = true;
 			}
 		}
 	}

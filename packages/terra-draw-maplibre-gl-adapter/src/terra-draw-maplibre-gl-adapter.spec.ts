@@ -138,76 +138,168 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 	});
 
 	describe("setDraggability", () => {
-		it("setDraggability enables and disables map dragging", () => {
-			const map = createMapLibreGLMap();
+		const createDragHandler = <T>(enabled: boolean) =>
+			({
+				enable: jest.fn(() => {
+					enabled = true;
+				}),
+				disable: jest.fn(() => {
+					enabled = false;
+				}),
+				isActive: jest.fn(),
+				isEnabled: jest.fn(() => enabled),
+			}) as unknown as T;
+
+		const createDraggableMap = (options: {
+			dragPan: boolean;
+			dragRotate: boolean;
+		}) => {
+			const map = {
+				...createMapLibreGLMap(),
+				dragPan: createDragHandler<maplibregl.DragPanHandler>(options.dragPan),
+				dragRotate: createDragHandler<maplibregl.DragRotateHandler>(
+					options.dragRotate,
+				),
+			};
 
 			const adapter = new TerraDrawMapLibreGLAdapter({
-				map: map as maplibregl.Map,
+				map: map as unknown as maplibregl.Map,
 			});
 
-			// Test enabling dragging
-			adapter.setDraggability(true);
-			expect(map.dragPan?.enable).toHaveBeenCalledTimes(1);
-			expect(map.dragPan?.disable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.enable).toHaveBeenCalledTimes(1);
-			expect(map.dragRotate?.disable).toHaveBeenCalledTimes(0);
+			return { map, adapter };
+		};
+
+		it("setDraggability disables and enables map dragging", () => {
+			const { map, adapter } = createDraggableMap({
+				dragPan: true,
+				dragRotate: true,
+			});
 
 			// Test disabling dragging
 			adapter.setDraggability(false);
-			expect(map.dragPan?.enable).toHaveBeenCalledTimes(1);
-			expect(map.dragPan?.disable).toHaveBeenCalledTimes(1);
-			expect(map.dragRotate?.enable).toHaveBeenCalledTimes(1);
-			expect(map.dragRotate?.disable).toHaveBeenCalledTimes(1);
+			expect(map.dragPan.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragPan.disable).toHaveBeenCalledTimes(1);
+			expect(map.dragRotate.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragRotate.disable).toHaveBeenCalledTimes(1);
+
+			// Test enabling dragging
+			adapter.setDraggability(true);
+			expect(map.dragPan.enable).toHaveBeenCalledTimes(1);
+			expect(map.dragPan.disable).toHaveBeenCalledTimes(1);
+			expect(map.dragRotate.enable).toHaveBeenCalledTimes(1);
+			expect(map.dragRotate.disable).toHaveBeenCalledTimes(1);
 		});
 
 		it("respects original pan/rotate settings when calling setDraggability", () => {
-			const map = createMapLibreGLMap();
-
-			map.dragPan!.isEnabled = jest.fn(() => false);
-			map.dragRotate!.isEnabled = jest.fn(() => false);
-
-			const adapter = new TerraDrawMapLibreGLAdapter({
-				map: map as maplibregl.Map,
+			const { map, adapter } = createDraggableMap({
+				dragPan: false,
+				dragRotate: false,
 			});
-
-			// Test enabling dragging
-			adapter.setDraggability(true);
-			expect(map.dragPan?.enable).toHaveBeenCalledTimes(0);
-			expect(map.dragPan?.disable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.enable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.disable).toHaveBeenCalledTimes(0);
 
 			// Test disabling dragging
 			adapter.setDraggability(false);
-			expect(map.dragPan?.enable).toHaveBeenCalledTimes(0);
-			expect(map.dragPan?.disable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.enable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.disable).toHaveBeenCalledTimes(0);
+			expect(map.dragPan.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragPan.disable).toHaveBeenCalledTimes(0);
+			expect(map.dragRotate.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragRotate.disable).toHaveBeenCalledTimes(0);
+
+			// Test enabling dragging
+			adapter.setDraggability(true);
+			expect(map.dragPan.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragPan.disable).toHaveBeenCalledTimes(0);
+			expect(map.dragRotate.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragRotate.disable).toHaveBeenCalledTimes(0);
 		});
 
 		it("respects mixed pan/rotate settings when calling setDraggability", () => {
-			const map = createMapLibreGLMap();
-
-			map.dragPan!.isEnabled = jest.fn(() => true);
-			map.dragRotate!.isEnabled = jest.fn(() => false);
-
-			const adapter = new TerraDrawMapLibreGLAdapter({
-				map: map as maplibregl.Map,
+			const { map, adapter } = createDraggableMap({
+				dragPan: true,
+				dragRotate: false,
 			});
-
-			// Test enabling dragging
-			adapter.setDraggability(true);
-			expect(map.dragPan?.enable).toHaveBeenCalledTimes(1);
-			expect(map.dragPan?.disable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.enable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.disable).toHaveBeenCalledTimes(0);
 
 			// Test disabling dragging
 			adapter.setDraggability(false);
-			expect(map.dragPan?.enable).toHaveBeenCalledTimes(1);
-			expect(map.dragPan?.disable).toHaveBeenCalledTimes(1);
-			expect(map.dragRotate?.enable).toHaveBeenCalledTimes(0);
-			expect(map.dragRotate?.disable).toHaveBeenCalledTimes(0);
+			expect(map.dragPan.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragPan.disable).toHaveBeenCalledTimes(1);
+			expect(map.dragRotate.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragRotate.disable).toHaveBeenCalledTimes(0);
+
+			// Test enabling dragging
+			adapter.setDraggability(true);
+			expect(map.dragPan.enable).toHaveBeenCalledTimes(1);
+			expect(map.dragPan.disable).toHaveBeenCalledTimes(1);
+			expect(map.dragRotate.enable).toHaveBeenCalledTimes(0);
+			expect(map.dragRotate.disable).toHaveBeenCalledTimes(0);
+		});
+
+		it("does not enable dragging that was disabled on the map after the adapter was created", () => {
+			const { map, adapter } = createDraggableMap({
+				dragPan: true,
+				dragRotate: true,
+			});
+
+			map.dragPan.disable();
+			map.dragRotate.disable();
+
+			// Called on every pointer up, even if there was no drag
+			adapter.setDraggability(true);
+			expect(map.dragPan.isEnabled()).toBe(false);
+			expect(map.dragRotate.isEnabled()).toBe(false);
+
+			// A complete drag interaction
+			adapter.setDraggability(false);
+			adapter.setDraggability(true);
+			expect(map.dragPan.isEnabled()).toBe(false);
+			expect(map.dragRotate.isEnabled()).toBe(false);
+		});
+
+		it("disables dragging that was enabled on the map after the adapter was created", () => {
+			const { map, adapter } = createDraggableMap({
+				dragPan: false,
+				dragRotate: false,
+			});
+
+			map.dragPan.enable();
+			map.dragRotate.enable();
+
+			adapter.setDraggability(false);
+			expect(map.dragPan.isEnabled()).toBe(false);
+			expect(map.dragRotate.isEnabled()).toBe(false);
+
+			adapter.setDraggability(true);
+			expect(map.dragPan.isEnabled()).toBe(true);
+			expect(map.dragRotate.isEnabled()).toBe(true);
+		});
+
+		it("restores dragging when it is disabled several times in a row", () => {
+			const { map, adapter } = createDraggableMap({
+				dragPan: true,
+				dragRotate: true,
+			});
+
+			adapter.setDraggability(false);
+			adapter.setDraggability(false);
+			adapter.setDraggability(true);
+
+			expect(map.dragPan.isEnabled()).toBe(true);
+			expect(map.dragRotate.isEnabled()).toBe(true);
+		});
+
+		it("only restores dragging once for each time it was disabled", () => {
+			const { map, adapter } = createDraggableMap({
+				dragPan: true,
+				dragRotate: true,
+			});
+
+			adapter.setDraggability(false);
+			adapter.setDraggability(true);
+
+			map.dragPan.disable();
+			map.dragRotate.disable();
+
+			adapter.setDraggability(true);
+			expect(map.dragPan.isEnabled()).toBe(false);
+			expect(map.dragRotate.isEnabled()).toBe(false);
 		});
 	});
 

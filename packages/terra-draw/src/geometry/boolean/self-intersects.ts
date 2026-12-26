@@ -43,7 +43,14 @@ export function selfIntersects(
 		}
 	}
 
-	return output.length > 0;
+	if (output.length > 0) {
+		return true;
+	}
+
+	// Edges that share an end point are skipped above, which is right when the
+	// path only touches itself at a revisited vertex, but wrong when it crosses
+	// itself there. Check those vertices separately.
+	return crossesAtRevisitedVertex(coord, feature.geometry.type === "Polygon");
 
 	// true if frac is (almost) 1.0 or 0.0
 	// function isBoundaryCase(frac: number) {
@@ -116,6 +123,105 @@ export function selfIntersects(
 
 		output.push(intersection);
 	}
+}
+
+type VertexVisit = { prev: Position | null; next: Position | null };
+
+// Returns true if any vertex that is visited more than once is a point where
+// the path really crosses itself (rather than merely touching itself).
+// Overlapping (collinear) edges are not treated as crossings, in line with how
+// parallel and coincident edges are handled in the edge based check.
+function crossesAtRevisitedVertex(coord: Position[][], isPolygon: boolean) {
+	const visits: { [key: string]: VertexVisit[] } = {};
+
+	for (const line of coord) {
+		const closed =
+			isPolygon ||
+			(line.length > 3 && equalArrays(line[0], line[line.length - 1]));
+		// For a closed path the last position repeats the first
+		const count = closed ? line.length - 1 : line.length;
+
+		// Nearest neighbouring position (skipping duplicates of v) in a direction
+		const neighbour = (i: number, step: number): Position | null => {
+			const v = line[i];
+			for (let n = 1; n < count; n++) {
+				let j = i + step * n;
+				if (closed) {
+					j = ((j % count) + count) % count;
+				} else if (j < 0 || j >= count) {
+					return null;
+				}
+				if (!equalArrays(line[j], v)) {
+					return line[j];
+				}
+			}
+			return null;
+		};
+
+		for (let i = 0; i < count; i++) {
+			const key = line[i][0] + "," + line[i][1];
+			(visits[key] = visits[key] || []).push({
+				prev: neighbour(i, -1),
+				next: neighbour(i, 1),
+			});
+		}
+	}
+
+	for (const key in visits) {
+		const group = visits[key];
+		for (let i = 0; i < group.length; i++) {
+			for (let j = i + 1; j < group.length; j++) {
+				const first = group[i];
+				const second = group[j];
+				if (
+					first.prev &&
+					first.next &&
+					second.prev &&
+					second.next &&
+					crossesAtVertex(
+						key.split(",").map(Number),
+						first.prev,
+						first.next,
+						second.prev,
+						second.next,
+					)
+				) {
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+// Does the path a -> v -> b cross the path c -> v -> d at v? They cross if c and
+// d lie on different sides of a -> v -> b, i.e. in different angular sectors
+// around v between the directions of a and b.
+function crossesAtVertex(
+	v: Position,
+	a: Position,
+	b: Position,
+	c: Position,
+	d: Position,
+) {
+	const angle = (p: Position) => Math.atan2(p[1] - v[1], p[0] - v[0]);
+	const base = angle(a);
+	const turn = (p: Position) => {
+		const t = angle(p) - base;
+		return t < 0 ? t + 2 * Math.PI : t;
+	};
+
+	const tb = turn(b);
+	const tc = turn(c);
+	const td = turn(d);
+
+	// Overlapping edges are not handled as crossings
+	if (tc === 0 || td === 0 || tc === tb || td === tb || tb === 0) {
+		return false;
+	}
+
+	return tc < tb !== td < tb;
 }
 
 function equalArrays(array1: Position, array2: Position) {

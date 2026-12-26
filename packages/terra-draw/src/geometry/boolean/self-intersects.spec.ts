@@ -103,26 +103,42 @@ describe("Geometry", () => {
 				).toBe(true);
 			});
 
-			it("does not treat edges that only share an end vertex as intersecting", () => {
-				// Two triangles that only share the vertex [2, 2]
+			const toFeature = (coordinates: Position[]): Feature<Polygon> => ({
+				type: "Feature",
+				properties: {},
+				geometry: { type: "Polygon", coordinates: [coordinates] },
+			});
+
+			it("does not treat a ring that only touches itself at a revisited vertex as intersecting", () => {
+				// Two triangles that only touch at the vertex [2, 2]
 				const ring: Position[] = [
 					[0, 0],
+					[4, 0],
+					[2, 2],
+					[5, 4],
+					[1, 4],
+					[2, 2],
+					[0, 0],
+				];
+
+				expect(selfIntersects(toFeature(ring))).toBe(false);
+				expect(selfIntersects(toFeature([...ring].reverse()))).toBe(false);
+			});
+
+			it("treats a ring that crosses itself at a revisited vertex as intersecting", () => {
+				// Bow-tie whose crossing point [2, 2] is also a vertex
+				const ring: Position[] = [
 					[4, 0],
 					[2, 2],
 					[0, 4],
 					[4, 4],
 					[2, 2],
 					[0, 0],
+					[4, 0],
 				];
 
-				const toFeature = (coordinates: Position[]): Feature<Polygon> => ({
-					type: "Feature",
-					properties: {},
-					geometry: { type: "Polygon", coordinates: [coordinates] },
-				});
-
-				expect(selfIntersects(toFeature(ring))).toBe(false);
-				expect(selfIntersects(toFeature([...ring].reverse()))).toBe(false);
+				expect(selfIntersects(toFeature(ring))).toBe(true);
+				expect(selfIntersects(toFeature([...ring].reverse()))).toBe(true);
 			});
 		});
 
@@ -175,6 +191,26 @@ describe("Geometry", () => {
 					},
 				}),
 			).toBe(false);
+		});
+
+		it("treats a linestring that crosses itself at a revisited vertex as intersecting", () => {
+			expect(
+				selfIntersects({
+					type: "Feature",
+					properties: {},
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[4, 0],
+							[2, 2],
+							[0, 4],
+							[4, 4],
+							[2, 2],
+							[0, 0],
+						],
+					},
+				}),
+			).toBe(true);
 		});
 	});
 });

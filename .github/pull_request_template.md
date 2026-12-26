@@ -1,3 +1,5 @@
+<!--> Please do not delete this template, all PRs should use this consistent format -->
+
 ## Description of Changes
 
 <!--- Please provide a summary of the changes you have made -->
@@ -12,3 +14,8 @@
 - [ ] There is a associated GitHub issue 
 - [ ] If I have added significant code changes, there are relevant tests
 - [ ] If there are behaviour changes these are documented 
+- [ ] This PR uses substantial contributions from AI tooling ([see our AI Policy for details](../guides/AI_POLICY.md))
+
+## AI Tooling Notes
+
+<!--> If AI tooling was used, briefly explain how. You should disclose the AI model used -->

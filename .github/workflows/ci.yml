@@ -48,7 +48,7 @@ jobs:
       - name: Build terra-draw
         run: cd packages/terra-draw && npm run build
       - name: Install Playwright
-        run: cd packages/storybook && npx playwright install
+        run: cd packages/storybook && npx playwright install --only-shell chromium
         timeout-minutes: 10
       - name: Run storybook smoke tests
         if: ${{ env.GOOGLE_API_KEY != '' && env.MAPBOX_ACCESS_TOKEN != '' }}

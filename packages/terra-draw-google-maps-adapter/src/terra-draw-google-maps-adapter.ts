@@ -6,10 +6,10 @@ import {
 	SetCursor,
 	TerraDrawStylingFunction,
 	TerraDrawExtend,
-	GeoJSONStoreFeatures,
 } from "terra-draw";
+import { TerraDrawFrameAdapter } from "../../terra-draw-adapter-common/src/frame.adapter";
 
-import { GeoJsonObject } from "geojson";
+import { GeoJsonObject, Position } from "geojson";
 
 const markerAnchorCoordinates: Record<string, [number, number]> = {
 	"top-left": [0, 0],
@@ -23,9 +23,9 @@ const markerAnchorCoordinates: Record<string, [number, number]> = {
 	"bottom-right": [1, 1],
 };
 
-export class TerraDrawGoogleMapsAdapter
-	extends TerraDrawExtend.TerraDrawBaseAdapter
-{
+export class TerraDrawGoogleMapsAdapter extends TerraDrawFrameAdapter {
+	protected restylesLayer = true;
+
 	constructor(
 		config: {
 			lib: typeof google.maps;
@@ -86,10 +86,6 @@ export class TerraDrawGoogleMapsAdapter
 	].join(", ");
 
 	private _advancedMarkerElementTag = "gmp-advanced-marker";
-
-	private get _hasRenderedFeatures(): boolean {
-		return Boolean(this.renderedFeatureIds?.size > 0);
-	}
 
 	private getPointerTargetElement(target: EventTarget | null) {
 		if (!target) {
@@ -303,7 +299,7 @@ export class TerraDrawGoogleMapsAdapter
 		const id = String(feature.getId());
 
 		// Style callback has been called for a feature that is not rendered
-		if (!this.renderedFeatureIds.has(id as string)) {
+		if (!this.renderedFeatureIds.has(id)) {
 			return {};
 		}
 
@@ -675,215 +671,212 @@ export class TerraDrawGoogleMapsAdapter
 		this._map.setOptions({ draggable: enabled });
 	}
 
-	private renderedFeatureIds: Set<TerraDrawExtend.FeatureId> = new Set();
+	private renderedFeatureIds = new Set<string>();
 
-	/**
-	 * Renders GeoJSON features on the map using the provided styling configuration.
-	 * Schedules actual mutations into requestAnimationFrame, applying:
-	 * deletes -> updates -> creates
-	 */
-	render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
+	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
+		for (const group of [changes.created, changes.updated]) {
+			for (const feature of group) {
+				if (feature?.id === undefined) {
+					throw new Error("Feature is not valid");
+				}
+			}
+		}
+		super.render(changes, styling);
+	}
+
+	protected renderFrame(
+		{ created, updated, deletedIds }: TerraDrawChanges,
+		styling: TerraDrawStylingFunction,
+		restyle: boolean,
+	) {
+		const data = this.data();
 		this.styling = styling;
-
-		if (!this.data().getStyle()) {
-			this.data().setStyle((feature) => this.style(feature));
+		if (restyle || !data.getStyle()) {
+			data.setStyle((feature) => this.style(feature));
 		}
 
-		// Ensure scheduler state exists
-		if (!this._rafState) {
-			this._rafState = {
-				rafId: null as number | null,
-				pending: {
-					deletedIds: [] as string[],
-					updated: [] as GeoJSONStoreFeatures[],
-					created: [] as GeoJSONStoreFeatures[],
-				},
-				// Used to coalesce changes within a frame
-				deletedSet: new Set<string>(),
-				updatedById: new Map<string, GeoJSONStoreFeatures>(),
-				createdById: new Map<string, GeoJSONStoreFeatures>(),
-			};
-		}
-
-		// ---- Queue up changes for the next animation frame ----
-		// Deleted
-		for (const id of changes.deletedIds) {
-			// If something is deleted, it shouldn't also be created/updated in same frame.
-			this._rafState.deletedSet.add(id as string);
-			this._rafState.updatedById.delete(id as string);
-			this._rafState.createdById.delete(id as string);
-		}
-
-		// Updated
-		for (const feature of changes.updated) {
-			if (!feature?.id) throw new Error("Feature is not valid");
-
-			const id = String(feature.id);
-			if (this._rafState.deletedSet.has(id)) continue; // delete wins
-
-			// If it was created this frame, treat as "create with latest data"
-			if (this._rafState.createdById.has(id)) {
-				this._rafState.createdById.set(id, feature);
-			} else {
-				this._rafState.updatedById.set(id, feature); // latest update wins
+		const initial = this.renderedFeatureIds.size === 0;
+		for (const deletedId of deletedIds) {
+			const id = String(deletedId);
+			// The default Data layer may also contain features owned by the app.
+			if (!this.renderedFeatureIds.delete(id)) {
+				continue;
+			}
+			const feature = data.getFeatureById(id);
+			if (feature) {
+				data.remove(feature);
 			}
 		}
 
-		// Created
-		for (const feature of changes.created) {
-			if (!feature?.id) throw new Error("Feature is not valid");
+		for (const updatedFeature of updated) {
+			const id = String(updatedFeature.id);
+			const featureToUpdate =
+				this.renderedFeatureIds.has(id) && data.getFeatureById(id);
+			if (!featureToUpdate) {
+				throw new Error("Feature could not be found by Google Maps API");
+			}
 
-			const id = String(feature.id);
-
-			// Preserve delete+create cycles for the same id in one frame (e.g. undo/redo).
-			// Flush order is delete -> update -> create, so recreation still occurs.
-
-			this._rafState.createdById.set(id, feature); // latest create wins
-			this._rafState.updatedById.delete(id); // creation supersedes update in same frame
-		}
-
-		// Schedule a flush if not already scheduled
-		if (this._rafState.rafId == null) {
-			this._rafState.rafId = requestAnimationFrame(() => {
-				if (!this._rafState) return;
-
-				this._rafState.rafId = null;
-
-				// Snapshot + clear (so new renders can queue while we flush)
-				const deletedIds = Array.from(this._rafState.deletedSet);
-				const updated = Array.from(this._rafState.updatedById.values());
-				const created = Array.from(this._rafState.createdById.values());
-
-				this._rafState!.deletedSet.clear();
-				this._rafState!.updatedById.clear();
-				this._rafState!.createdById.clear();
-
-				// ---- Apply chronologically: deletes -> updates -> creates ----
-				if (this._hasRenderedFeatures) {
-					// Deletes
-					for (const deletedId of deletedIds) {
-						const featureToDelete = this.data().getFeatureById(deletedId);
-						if (featureToDelete) {
-							this.data().remove(featureToDelete);
-							this.renderedFeatureIds.delete(deletedId);
-						}
-					}
-
-					// Updates
-					for (const updatedFeature of updated) {
-						if (!updatedFeature?.id) throw new Error("Feature is not valid");
-
-						const featureToUpdate = this.data().getFeatureById(
-							String(updatedFeature.id),
-						);
-
-						if (!featureToUpdate) {
-							throw new Error("Feature could not be found by Google Maps API");
-						}
-
-						// Remove all keys
-						featureToUpdate.forEachProperty((_property, name) => {
-							featureToUpdate.setProperty(name, undefined);
-						});
-
-						// Update all keys
-						Object.keys(updatedFeature.properties).forEach((property) => {
-							featureToUpdate.setProperty(
-								property,
-								updatedFeature.properties[property],
-							);
-						});
-
-						switch (updatedFeature.geometry.type) {
-							case "Point": {
-								const coordinates = updatedFeature.geometry.coordinates;
-								featureToUpdate.setGeometry(
-									new this._lib.Data.Point(
-										new this._lib.LatLng(coordinates[1], coordinates[0]),
-									),
-								);
-								break;
-							}
-							case "LineString": {
-								const coordinates = updatedFeature.geometry.coordinates;
-								const path: google.maps.LatLng[] = [];
-								for (let i = 0; i < coordinates.length; i++) {
-									const [lng, lat] = coordinates[i];
-									path.push(new this._lib.LatLng(lat, lng));
-								}
-								featureToUpdate.setGeometry(
-									new this._lib.Data.LineString(path),
-								);
-								break;
-							}
-							case "Polygon": {
-								const coordinates = updatedFeature.geometry.coordinates;
-								const paths: google.maps.LatLng[][] = [];
-								for (let i = 0; i < coordinates.length; i++) {
-									const ring: google.maps.LatLng[] = [];
-									for (let j = 0; j < coordinates[i].length; j++) {
-										const [lng, lat] = coordinates[i][j];
-										ring.push(new this._lib.LatLng(lat, lng));
-									}
-									paths.push(ring);
-								}
-								featureToUpdate.setGeometry(new this._lib.Data.Polygon(paths));
-								break;
-							}
-						}
-					}
-
-					// Creates
-					for (const createdFeature of created) {
-						this.renderedFeatureIds.add(String(createdFeature.id));
-						this.data().addGeoJson(createdFeature);
-					}
-				} else {
-					// First render: treat everything as a feature collection create
-					const features: GeoJSONStoreFeatures[] = [];
-
-					// (If you want deletes/updates to matter before first render, you can filter here,
-					// but usually first render is only creates.)
-					for (const feature of created) {
-						this.renderedFeatureIds.add(String(feature.id));
-						features.push(feature);
-					}
-
-					if (features.length) {
-						this.data().addGeoJson({
-							type: "FeatureCollection",
-							features,
-						} as GeoJsonObject);
-					}
+			// Each property write can trigger a Data layer redraw.
+			const properties = updatedFeature.properties;
+			featureToUpdate.forEachProperty((_value, name) => {
+				if (!Object.prototype.hasOwnProperty.call(properties, name)) {
+					featureToUpdate.setProperty(name, undefined);
 				}
 			});
+			for (const name of Object.keys(properties)) {
+				if (featureToUpdate.getProperty(name) !== properties[name]) {
+					featureToUpdate.setProperty(name, properties[name]);
+				}
+			}
+
+			this.updateGeometry(featureToUpdate, updatedFeature.geometry);
+		}
+
+		if (created.length) {
+			// Register IDs before addGeoJson can synchronously request styles.
+			for (const feature of created) {
+				this.renderedFeatureIds.add(String(feature.id));
+			}
+			data.addGeoJson(
+				!initial && created.length === 1
+					? created[0]
+					: ({
+							type: "FeatureCollection",
+							features: created,
+						} as GeoJsonObject),
+			);
 		}
 	}
 
-	// Put this on the class:
-	private _rafState?: {
-		rafId: number | null;
-		pending: {
-			deletedIds: string[];
-			updated: GeoJSONStoreFeatures[];
-			created: GeoJSONStoreFeatures[];
-		};
-		deletedSet: Set<string>;
-		updatedById: Map<string, GeoJSONStoreFeatures>;
-		createdById: Map<string, GeoJSONStoreFeatures>;
-	};
+	private updateGeometry(
+		feature: google.maps.Data.Feature,
+		geometry: TerraDrawChanges["updated"][number]["geometry"],
+	) {
+		const current = feature.getGeometry();
+		switch (geometry.type) {
+			case "Point": {
+				const [lng, lat] = geometry.coordinates;
+				if (current?.getType() === "Point") {
+					const point = (current as google.maps.Data.Point).get();
+					if (point.lng() === lng && point.lat() === lat) {
+						break;
+					}
+				}
+				feature.setGeometry(
+					new this._lib.Data.Point(new this._lib.LatLng(lat, lng)),
+				);
+				break;
+			}
+			case "LineString": {
+				const line =
+					current?.getType() === "LineString"
+						? (current as google.maps.Data.LineString)
+						: undefined;
+				const path = this.changedPath(geometry.coordinates, line, false);
+				if (path) {
+					feature.setGeometry(new this._lib.Data.LineString(path));
+				}
+				break;
+			}
+			case "Polygon": {
+				const polygon =
+					current?.getType() === "Polygon"
+						? (current as google.maps.Data.Polygon)
+						: undefined;
+				const rings = geometry.coordinates;
+				const count = polygon?.getLength() ?? 0;
+				let paths:
+					| (google.maps.Data.LinearRing | google.maps.LatLng[])[]
+					| undefined;
+				if (!polygon || count !== rings.length) {
+					paths = polygon?.getArray() ?? [];
+					paths.length = rings.length;
+				}
+				for (let i = 0; i < rings.length; i++) {
+					const ring = i < count ? polygon?.getAt(i) : undefined;
+					const path = this.changedPath(rings[i], ring, true);
+					if (path) {
+						paths ??= polygon?.getArray() ?? [];
+						paths[i] = path;
+					}
+				}
+				if (paths) {
+					feature.setGeometry(new this._lib.Data.Polygon(paths));
+				}
+				break;
+			}
+		}
+	}
+
+	// Maps paths are immutable. Copy only on the first difference and reuse
+	// existing LatLngs for all vertices that did not move.
+	private changedPath(
+		coordinates: Position[],
+		current:
+			| google.maps.Data.LineString
+			| google.maps.Data.LinearRing
+			| undefined,
+		isRing: boolean,
+	) {
+		let length = coordinates.length;
+		// Google closes rings implicitly, while GeoJSON repeats the first vertex.
+		if (
+			isRing &&
+			length > 1 &&
+			coordinates[0][0] === coordinates[length - 1][0] &&
+			coordinates[0][1] === coordinates[length - 1][1]
+		) {
+			length--;
+		}
+		const count = current?.getLength() ?? 0;
+		if (current && count === length) {
+			let path: google.maps.LatLng[] | undefined;
+			for (let i = 0; i < length; i++) {
+				const position = coordinates[i];
+				const point = path ? path[i] : current.getAt(i);
+				if (point.lng() !== position[0] || point.lat() !== position[1]) {
+					path ??= current.getArray();
+					path[i] = new this._lib.LatLng(position[1], position[0]);
+				}
+			}
+			return path;
+		}
+
+		// Insertions and deletions shift the suffix. Match it from the end,
+		// then compare the remaining vertices at their original indices.
+		const path = new Array<google.maps.LatLng>(length);
+		let end = length;
+		if (current) {
+			let previous = count;
+			while (end > 0 && previous > 0) {
+				const position = coordinates[end - 1];
+				const point = current.getAt(--previous);
+				if (point.lng() !== position[0] || point.lat() !== position[1]) {
+					break;
+				}
+				path[--end] = point;
+			}
+		}
+		for (let i = 0; i < end; i++) {
+			const position = coordinates[i];
+			const point = i < count ? current?.getAt(i) : undefined;
+			path[i] =
+				point && point.lng() === position[0] && point.lat() === position[1]
+					? point
+					: new this._lib.LatLng(position[1], position[0]);
+		}
+		return path;
+	}
 
 	private clearLayers() {
-		if (this._hasRenderedFeatures) {
-			this.data().forEach((feature) => {
-				const id = feature.getId() as string;
-				const hasFeature = this.renderedFeatureIds.has(id);
-				if (hasFeature) {
-					this.data().remove(feature);
-				}
-			});
-			this.renderedFeatureIds = new Set();
+		const data = this.data();
+		for (const id of this.renderedFeatureIds) {
+			const feature = data.getFeatureById(id);
+			if (feature) {
+				data.remove(feature);
+			}
 		}
+		this.renderedFeatureIds.clear();
 	}
 
 	/**
@@ -891,11 +884,8 @@ export class TerraDrawGoogleMapsAdapter
 	 * @returns void
 	 * */
 	public clear() {
+		super.clear();
 		if (this._currentModeCallbacks) {
-			// Clean up state first
-			this._currentModeCallbacks.onClear();
-
-			// Then clean up rendering
 			this.clearLayers();
 		}
 

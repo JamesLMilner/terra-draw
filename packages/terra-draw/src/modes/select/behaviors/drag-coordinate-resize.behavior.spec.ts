@@ -285,6 +285,28 @@ describe("DragCoordinateResizeBehavior", () => {
 				});
 
 				describe("center", () => {
+					it("shrinks the Polygon around its center when dragging a corner inward", () => {
+						const id = createStorePolygon(config, [
+							[
+								[-4, -2],
+								[-4, 2],
+								[4, 2],
+								[4, -2],
+								[-4, -2],
+							],
+						]);
+						dragMaintainedShapeBehavior.startDragging(id, 2);
+
+						dragMaintainedShapeBehavior.drag(
+							MockCursorEvent({ lng: 2, lat: 1 }),
+							"center",
+						);
+
+						const geometry = readFeatureBehavior.getGeometry<Polygon>(id);
+						expect(geometry.coordinates[0][2]).toEqual([2, 1]);
+						expect(geometry.coordinates[0][0]).toEqual([-2, -1]);
+					});
+
 					it("keeps the Polygon center fixed across drag events", () => {
 						const id = createStorePolygon(config, [
 							[
@@ -374,6 +396,20 @@ describe("DragCoordinateResizeBehavior", () => {
 				});
 
 				describe("opposite", () => {
+					it("widens and shortens the Polygon while keeping the opposite corner fixed", () => {
+						const id = createStorePolygon(config);
+						dragMaintainedShapeBehavior.startDragging(id, 2);
+
+						dragMaintainedShapeBehavior.drag(
+							MockCursorEvent({ lng: 3, lat: 0.5 }),
+							"opposite",
+						);
+
+						const geometry = readFeatureBehavior.getGeometry<Polygon>(id);
+						expect(geometry.coordinates[0][2]).toEqual([3, 0.5]);
+						expect(geometry.coordinates[0][0]).toEqual([0, 0]);
+					});
+
 					it("keeps the initial handle axes across drag events", () => {
 						const id = createStorePolygon(config, [
 							[

@@ -2,6 +2,7 @@ import { Feature, Point, Polygon, LineString } from "geojson";
 import { uuid4 } from "../util/id";
 import { SpatialIndex } from "./spatial-index/spatial-index";
 import { isValidTimestamp } from "./store-feature-validation";
+import { isValidJSONValue } from "./valid-json";
 import { Validation } from "../common";
 
 export type JSON = string | number | boolean | null | JSONArray | JSONObject;
@@ -168,19 +169,44 @@ export class GeoJSONStore<
 			return [];
 		}
 
+		// Properties must be checked before cloning, as cloning silently drops or converts invalid JSON values.
+		// As in updateFeatureProperties, a top level undefined value is allowed
+		const invalidProperties = data.map((feature) =>
+			featureValidation
+				? Object.entries(feature?.properties ?? {}).find(
+						([, value]) => value !== undefined && !isValidJSONValue(value),
+					)?.[0]
+				: undefined,
+		);
+
 		// We don't want to update the original data
-		let clonedInputFeatures = this.clone(data);
+		let clonedInputFeatures = this.clone(
+			data.map((feature, index) =>
+				invalidProperties[index] === undefined
+					? feature
+					: { ...feature, properties: {} },
+			),
+		);
 
 		const validations: StoreValidation[] = []; // The list of validations that we will return
 		const createdFeatures: GeoJSONStoreFeatures[] = []; // Keep track of the features we created
 
 		// We filter out the features that are not valid and do not add them to the store
-		clonedInputFeatures = clonedInputFeatures.filter((feature) => {
+		clonedInputFeatures = clonedInputFeatures.filter((feature, index) => {
 			if (feature.id === undefined || feature.id === null) {
 				feature.id = this.idStrategy.getId();
 			}
 
 			const id = feature.id as FeatureId;
+			if (invalidProperties[index] !== undefined) {
+				validations.push({
+					id,
+					valid: false,
+					reason: `Invalid JSON value provided for property ${invalidProperties[index]}`,
+				});
+				return false;
+			}
+
 			if (featureValidation) {
 				const validation = featureValidation(feature);
 

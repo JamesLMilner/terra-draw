@@ -25,6 +25,18 @@ Disclosure is not penalized during PR review.
 
 Contributors should use the PR templates to disclose if AI tooling was used, and if so which model.
 
+## Community 
+
+Terra Draw aims to build an active community centered around positive human interactions. High volumes of automated interactions or contributions detract from this aim. There are instances where we may decline a PR when there are not strong indications that the interaction is being driven primarily by a human, or equally when there are not strong indications that the human behind the interaction is trying to actively participate in the Terra Draw community. Some examples of indications of automated interactions may include actions like:
+
+- Recent large volumes of Pull Requests from the user in a short period of time, especially to many different repositories with no consistent theme or relation in the repositories in question.
+- Actively deleting the Pull Request template and replacing it with what appears to be AI-generated text.
+- Little or no prior interaction with the Terra Draw project before raising a pull request. The Terra Draw pull request template leans towards users creating an issue before raising a pull request to allow for discussion. This is especially true in complicated situations, or where the change may be breaking.
+- No indication that the account raising the change has actively used Terra Draw in a project or is actively interested in using it in future.
+- Being unable to explain implementation decisions, describe how the change has been tested or respond to questions about the proposed change.
+
+We will take a balanced and reasoned approach when assessing if interactions are positively impacting the Terra Draw community, but may have to challenge if one or more of these indication points of automated interaction are present.
+
 ## Handling Violations
 
 Maintainers are free to handle suspected violations of this policy in a way they deem appropriate, for example by closing pull requests or hiding unhelpful AI generated messages.

@@ -7,7 +7,7 @@
 	"scripts": {
 		"build": "vite build",
 		"serve": "vite",
-		"test": "playwright test --workers=1",
+		"test": "playwright test",
 		"test:help": "playwright test --help",
 		"test:ui": "playwright test --ui --headed"
 	},

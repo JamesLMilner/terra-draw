@@ -68,16 +68,21 @@ export const transformRotateWebMercator = (
 		lngLatToWebMercatorXY(lng, lat),
 	);
 
-	// Find centroid of the polygon in Web Mercator
-	const centroid = webMercatorCoords.reduce(
+	// Find centroid of the polygon in Web Mercator. The closing coordinate of a
+	// ring repeats the first one, so counting it would pull the centroid towards it.
+	const uniqueCoords =
+		feature.geometry.type === "Polygon"
+			? webMercatorCoords.slice(0, -1)
+			: webMercatorCoords;
+	const centroid = uniqueCoords.reduce(
 		(acc: CartesianPoint, coord: CartesianPoint) => ({
 			x: acc.x + coord.x,
 			y: acc.y + coord.y,
 		}),
 		{ x: 0, y: 0 },
 	);
-	centroid.x /= webMercatorCoords.length;
-	centroid.y /= webMercatorCoords.length;
+	centroid.x /= uniqueCoords.length;
+	centroid.y /= uniqueCoords.length;
 
 	// Rotate the coordinates around the centroid
 	const rotatedWebMercatorCoords = webMercatorCoords.map((coord) => ({

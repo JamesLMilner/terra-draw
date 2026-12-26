@@ -1,4 +1,4 @@
-import { Feature, LineString, Polygon } from "geojson";
+import { Feature, LineString, Polygon, Position } from "geojson";
 import { transformRotate, transformRotateWebMercator } from "./rotate";
 
 describe("rotate", () => {
@@ -128,6 +128,37 @@ describe("rotate", () => {
 					[0, 0],
 				],
 			]);
+		});
+
+		it("turns a square onto itself with a 180 degree rotation", () => {
+			const rotated = transformRotateWebMercator(polygon, 180).geometry
+				.coordinates[0] as Position[];
+
+			[
+				[1, 1],
+				[1, 0],
+				[0, 0],
+				[0, 1],
+				[1, 1],
+			].forEach(([lng, lat], i) => {
+				expect(rotated[i][0]).toBeCloseTo(lng, 9);
+				expect(rotated[i][1]).toBeCloseTo(lat, 9);
+			});
+		});
+
+		it("turns a LineString around the mean of its coordinates", () => {
+			const rotated = transformRotateWebMercator(lineString, 180).geometry
+				.coordinates as Position[];
+
+			[
+				[1, 1],
+				[1, 0],
+				[0, 0],
+				[0, 1],
+			].forEach(([lng, lat], i) => {
+				expect(rotated[i][0]).toBeCloseTo(lng, 9);
+				expect(rotated[i][1]).toBeCloseTo(lat, 9);
+			});
 		});
 	});
 });

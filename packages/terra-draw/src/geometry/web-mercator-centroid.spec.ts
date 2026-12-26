@@ -1,4 +1,8 @@
 import { Feature, Polygon } from "geojson";
+import {
+	lngLatToWebMercatorXY,
+	webMercatorXYToLngLat,
+} from "./project/web-mercator";
 import { webMercatorCentroid } from "./web-mercator-centroid";
 
 describe("webMercatorCentroid", () => {
@@ -47,6 +51,40 @@ describe("webMercatorCentroid", () => {
 		expect(result.x).toEqual(result2.x);
 		expect(result.y).toEqual(result2.y);
 	});
+
+	it.each([1, 10, 100])(
+		"returns the center of a %i meter square far from the origin",
+		(size) => {
+			const center = lngLatToWebMercatorXY(100, 50);
+			const corner = (x: number, y: number) => {
+				const { lng, lat } = webMercatorXYToLngLat(
+					center.x + (x * size) / 2,
+					center.y + (y * size) / 2,
+				);
+				return [lng, lat];
+			};
+
+			const result = webMercatorCentroid({
+				type: "Feature",
+				properties: {},
+				geometry: {
+					coordinates: [
+						[
+							corner(-1, -1),
+							corner(1, -1),
+							corner(1, 1),
+							corner(-1, 1),
+							corner(-1, -1),
+						],
+					],
+					type: "Polygon",
+				},
+			});
+
+			expect(result.x).toBeCloseTo(center.x, 3);
+			expect(result.y).toBeCloseTo(center.y, 3);
+		},
+	);
 
 	it("returns the web mercator center correctly for linestring", () => {
 		const result = webMercatorCentroid({

@@ -90,6 +90,135 @@ describe("TerraDrawFrameAdapter", () => {
 		draw.stop();
 	});
 
+	it("discards snapshots if the store clears the adapter during a read", () => {
+		const adapter = new FrameAdapter({});
+		adapter.renderFromStore({
+			ids: [1],
+			store: {
+				has: () => true,
+				copy: () => {
+					adapter.clear();
+					return point(1);
+				},
+			},
+			restyle: false,
+			getStyles: () => ({}),
+		});
+		jest.advanceTimersToNextFrame();
+		adapter.render(empty, {});
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame.mock.calls).toEqual([[empty, {}, true]]);
+	});
+
+	it("cancels a pending frame even if a clear listener throws", () => {
+		const adapter = new FrameAdapter({});
+		const draw = new TerraDraw({ adapter, modes: [new TerraDrawPointMode()] });
+		draw.start();
+		draw.on("change", (_, event) => {
+			if (event === "delete") throw new Error("listener failed");
+		});
+		adapter.render({ ...empty, created: [point(1)] }, {});
+		expect(() => adapter.clear()).toThrow("listener failed");
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame).not.toHaveBeenCalled();
+		draw.stop();
+	});
+
+	it("keeps repeated deletes of an unpainted creation as a no-op", () => {
+		const adapter = new FrameAdapter({});
+		adapter.render({ ...empty, created: [point(1)] }, {});
+		adapter.render({ ...empty, deletedIds: [1, 1] }, {});
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame).not.toHaveBeenCalled();
+	});
+
+	it("does not paint a frame cleared while resolving styles", () => {
+		const adapter = new FrameAdapter({});
+		adapter.renderFromStore({
+			ids: [1],
+			store: { has: () => true, copy: () => point(1) },
+			restyle: false,
+			getStyles: () => {
+				adapter.clear();
+				return {};
+			},
+		});
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame).not.toHaveBeenCalled();
+	});
+
+	it("seeds a full source during a layer restyle only once", () => {
+		class LayerAdapter extends FrameAdapter {
+			protected restylesLayer = true;
+		}
+		const adapter = new LayerAdapter({});
+		const changes = { ...empty, unchanged: [point(1)] };
+		adapter.render(changes, {});
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame).toHaveBeenLastCalledWith(changes, {}, true);
+
+		adapter.render(changes, {});
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame).toHaveBeenLastCalledWith(empty, {}, true);
+	});
+
+	it("still creates a feature on retry after its first paint fails", () => {
+		const adapter = new FrameAdapter({});
+		const render = () =>
+			adapter.renderFromStore({
+				ids: [1],
+				store: { has: () => true, copy: () => point(1) },
+				restyle: false,
+				getStyles: () => ({}),
+			});
+		adapter.renderFrame.mockImplementationOnce(() => {
+			throw new Error("paint failed");
+		});
+		render();
+		expect(() => jest.advanceTimersToNextFrame()).toThrow("paint failed");
+		render();
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame).toHaveBeenLastCalledWith(
+			{ ...empty, created: [point(1)] },
+			{},
+			false,
+		);
+	});
+
+	it("retains the last painted snapshot when style lookup fails", () => {
+		const adapter = new FrameAdapter({});
+		adapter.render({ ...empty, created: [point(1)] }, {});
+		jest.advanceTimersToNextFrame();
+		adapter.renderFromStore({
+			ids: [1],
+			store: { has: () => true, copy: () => point(1, 9) },
+			restyle: false,
+			getStyles: () => {
+				throw new Error("style failed");
+			},
+		});
+		expect(() => jest.advanceTimersToNextFrame()).toThrow("style failed");
+		adapter.render(empty, {});
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame.mock.calls[1][0].unchanged).toEqual([point(1)]);
+	});
+
+	it("copies each invalidated feature only once per frame", () => {
+		const adapter = new FrameAdapter({});
+		const store = { has: () => true, copy: jest.fn(() => point(1)) };
+		const options = {
+			store,
+			ids: [1],
+			restyle: false,
+			getStyles: jest.fn(() => ({})),
+		};
+		adapter.renderFromStore(options);
+		adapter.renderFromStore(options);
+		jest.advanceTimersToNextFrame();
+		expect(store.copy).toHaveBeenCalledTimes(1);
+		expect(options.getStyles).toHaveBeenCalledTimes(1);
+	});
+
 	it("passes layer restyles through without collecting unchanged snapshots", () => {
 		class LayerAdapter extends FrameAdapter {
 			protected restylesLayer = true;
@@ -136,6 +265,45 @@ describe("TerraDrawFrameAdapter", () => {
 			{},
 			true,
 		]);
+	});
+
+	it("keeps uncached features from both partial renders in one frame", () => {
+		const adapter = new FrameAdapter({});
+		adapter.render(
+			{ ...empty, updated: [point(1)], unchanged: [point(2)] },
+			{},
+		);
+		adapter.render(
+			{ ...empty, updated: [point(3)], unchanged: [point(4)] },
+			{},
+		);
+		jest.advanceTimersToNextFrame();
+
+		expect(adapter.renderFrame.mock.calls[0][0].unchanged).toEqual([
+			point(2),
+			point(4),
+		]);
+	});
+
+	it("recreates a deleted feature when the store supplies its replacement", () => {
+		const adapter = new FrameAdapter({});
+		adapter.render({ ...empty, created: [point(1)] }, {});
+		jest.advanceTimersToNextFrame();
+
+		adapter.render({ ...empty, deletedIds: [1] }, {});
+		adapter.renderFromStore({
+			ids: [1],
+			store: { has: () => true, copy: () => point(1, 9) },
+			restyle: false,
+			getStyles: () => ({}),
+		});
+		jest.advanceTimersToNextFrame();
+
+		expect(adapter.renderFrame.mock.calls[1][0]).toEqual({
+			...empty,
+			deletedIds: [1],
+			created: [point(1, 9)],
+		});
 	});
 
 	it("ignores stale snapshots and cancels a reentrant frame on clear", () => {

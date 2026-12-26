@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
@@ -16,6 +17,14 @@ export default defineConfig({
 		projects: [
 			{
 				extends: true,
+				resolve: {
+					// Use the same source as the stories for adapters importing the package.
+					alias: {
+						"terra-draw": fileURLToPath(
+							new URL("../terra-draw/src/terra-draw.ts", import.meta.url),
+						),
+					},
+				},
 				plugins: [
 					// The plugin will run tests for the stories defined in your Storybook config
 					// See options at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon#storybooktest

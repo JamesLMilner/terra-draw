@@ -270,7 +270,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 			const callbackMock = MockCallbacks();
 			adapter.register(callbackMock);
 
-			expect(div.addEventListener).toHaveBeenCalledTimes(9);
+			expect(div.addEventListener).toHaveBeenCalledTimes(10);
 			expect(keyboardDiv.addEventListener).toHaveBeenCalledTimes(2);
 
 			expect(addListenerMock).toHaveBeenNthCalledWith(
@@ -283,6 +283,76 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				"mousemove",
 				expect.any(Function),
 			);
+		});
+
+		describe("touch scrolling", () => {
+			const setup = (
+				callbacks?: Partial<TerraDrawExtend.TerraDrawCallbacks>,
+			) => {
+				const element = document.createElement("div");
+				const mapDiv = document.createElement("div");
+				mapDiv.id = "map";
+				jest.spyOn(mapDiv, "querySelector").mockReturnValue(element);
+
+				const adapter = new TerraDrawGoogleMapsAdapter({
+					lib: {
+						OverlayView: jest.fn(() => ({
+							setMap: jest.fn(),
+							getMap: jest.fn(),
+						})),
+					} as any,
+					map: createMockGoogleMap({ getDiv: jest.fn(() => mapDiv) }),
+				});
+
+				jest
+					.spyOn(adapter, "getLngLatFromEvent")
+					.mockReturnValue({ lng: 0, lat: 0 });
+
+				adapter.register(MockCallbacks(callbacks));
+
+				const pointer = (type: string, clientY: number) => {
+					const event = new MouseEvent(type, { bubbles: true, clientY });
+					Object.defineProperty(event, "isPrimary", { value: true });
+					element.dispatchEvent(event);
+				};
+
+				const touchMove = () => {
+					const event = new Event("touchmove", {
+						bubbles: true,
+						cancelable: true,
+					});
+					element.dispatchEvent(event);
+					return event;
+				};
+
+				return { pointer, touchMove };
+			};
+
+			it("prevents native scrolling while a mode has disabled map dragging", () => {
+				const { pointer, touchMove } = setup({
+					onDragStart: jest.fn((_, setMapDraggability) =>
+						setMapDraggability(false),
+					),
+				});
+
+				pointer("pointerdown", 0);
+				expect(touchMove().defaultPrevented).toBe(false);
+
+				pointer("pointermove", 20);
+				expect(touchMove().defaultPrevented).toBe(true);
+
+				pointer("pointerup", 20);
+				expect(touchMove().defaultPrevented).toBe(false);
+			});
+
+			it("does not prevent native scrolling when the map remains draggable", () => {
+				const { pointer, touchMove } = setup();
+
+				pointer("pointerdown", 0);
+				pointer("pointermove", 20);
+
+				expect(touchMove().defaultPrevented).toBe(false);
+			});
 		});
 
 		describe("forwardMapElementEvents set to true", () => {
@@ -710,7 +780,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 			expect(removeListenerMock).toHaveBeenCalledTimes(2);
 
 			// These are the general listeners (registered in base)
-			expect(div.removeEventListener).toHaveBeenCalledTimes(9);
+			expect(div.removeEventListener).toHaveBeenCalledTimes(10);
 			expect(keyboardDiv.removeEventListener).toHaveBeenCalledTimes(2);
 		});
 

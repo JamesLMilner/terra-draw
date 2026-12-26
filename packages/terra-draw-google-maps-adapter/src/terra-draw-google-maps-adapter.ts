@@ -67,6 +67,8 @@ export class TerraDrawGoogleMapsAdapter
 	private _pointerCaptureUpListener:
 		| ((event: PointerEvent) => void)
 		| undefined;
+	private _touchMoveListener: ((event: TouchEvent) => void) | undefined;
+	private _mapDraggable = true;
 	private _clickEventListener: google.maps.MapsEventListener | undefined;
 	private _mouseMoveEventListener: google.maps.MapsEventListener | undefined;
 	private _readyCalled = false;
@@ -160,6 +162,23 @@ export class TerraDrawGoogleMapsAdapter
 		this._overlay.onRemove = () => {
 			// No-op
 		};
+
+		// With cooperative gesture handling Google Maps lets a one finger touch scroll the page.
+		// If that happens the browser cancels the pointer, so the drag never gets to finish.
+		this._touchMoveListener = (event: TouchEvent) => {
+			if (
+				this._dragState === "dragging" &&
+				!this._mapDraggable &&
+				event.cancelable
+			) {
+				event.preventDefault();
+			}
+		};
+		this.getMapEventElement().addEventListener(
+			"touchmove",
+			this._touchMoveListener,
+			{ passive: false },
+		);
 
 		if (this._forwardMapElementEvents) {
 			const mapEventElement = this.getMapEventElement();
@@ -448,6 +467,13 @@ export class TerraDrawGoogleMapsAdapter
 		this._clickEventListener?.remove();
 		this._mouseMoveEventListener?.remove();
 
+		if (this._touchMoveListener) {
+			this.getMapEventElement().removeEventListener(
+				"touchmove",
+				this._touchMoveListener,
+			);
+		}
+
 		if (this._markerClickListener) {
 			this.getMapEventElement().removeEventListener(
 				"pointerdown",
@@ -672,6 +698,7 @@ export class TerraDrawGoogleMapsAdapter
 	 * @param enabled Set to true to enable map dragging, or false to disable it.
 	 */
 	setDraggability(enabled: boolean) {
+		this._mapDraggable = enabled;
 		this._map.setOptions({ draggable: enabled });
 	}
 

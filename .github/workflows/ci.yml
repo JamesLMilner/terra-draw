@@ -37,9 +37,9 @@ jobs:
         run: cd packages/storybook && npm run storybook:build
 
   storybook-smoke-test:
-    # Pin to an Ubuntu release supported by Playwright 1.60.
     runs-on: *ubuntu
     env:
+      PLAYWRIGHT_CHANNEL: chrome
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
       MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
     steps:
@@ -47,9 +47,6 @@ jobs:
       - uses: ./.github/actions/setup-node-and-install
       - name: Build terra-draw
         run: cd packages/terra-draw && npm run build
-      - name: Install Playwright
-        run: cd packages/storybook && npx playwright install --only-shell chromium
-        timeout-minutes: 10
       - name: Run storybook smoke tests
         if: ${{ env.GOOGLE_API_KEY != '' && env.MAPBOX_ACCESS_TOKEN != '' }}
         run: cd packages/storybook && npm run storybook:test
@@ -93,7 +90,8 @@ jobs:
 
   e2e-tests:
     timeout-minutes: 60
-    # Pin to an Ubuntu release supported by Playwright 1.60.
+    env:
+      PLAYWRIGHT_CHANNEL: chrome
     runs-on: *ubuntu
     steps:
       - uses: actions/checkout@v7
@@ -102,22 +100,6 @@ jobs:
         run: cd packages/terra-draw && npm run build
       - name: Build terra-draw-leaflet-adapter
         run: cd packages/terra-draw-leaflet-adapter && npm run build
-      - name: Get installed Playwright version
-        id: playwright-version
-        working-directory: ./packages/e2e
-        run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> $GITHUB_ENV
-      - name: Cache playwright binaries
-        uses: actions/cache@v4
-        id: playwright-cache
-        with:
-          path: |
-            ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-shell-${{ env.PLAYWRIGHT_VERSION }}
-      - name: Install Chromium headless shell and dependencies
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        working-directory: ./packages/e2e
-        run: npx playwright install --with-deps --only-shell chromium
-        timeout-minutes: 10
       - name: Run Playwright tests
         working-directory: ./packages/e2e
         run: npm run test

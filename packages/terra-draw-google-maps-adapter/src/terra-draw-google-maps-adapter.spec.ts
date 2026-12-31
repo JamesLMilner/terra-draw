@@ -125,6 +125,14 @@ function createMockFeature<T extends Polygon | LineString | Point>(
 	};
 }
 
+function mockStyleProperties(feature: GeoJSONStoreFeatures) {
+	Object.assign(feature, {
+		getId: () => feature.id,
+		forEachProperty: (callback: (value: string, key: string) => void) =>
+			callback("test", "mode"),
+	});
+}
+
 function MockPolygonSquare(
 	id?: string,
 	squareStart?: number,
@@ -1527,10 +1535,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					pointOutlineColor: "#FFFFFF",
 				} as unknown as TerraDrawAdapterStyling;
 
-				// looks up mode
-				Object.assign(feature, { getProperty: () => "test" });
-				Object.assign(feature, { forEachProperty: () => {} });
-				Object.assign(feature, { getId: () => feature.id });
+				mockStyleProperties(feature);
 
 				const addGeoJsonMock = jest.fn();
 				let style: unknown = null;
@@ -1602,9 +1607,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					})),
 				});
 
-				Object.assign(feature, { getProperty: () => "test" });
-				Object.assign(feature, { forEachProperty: () => {} });
-				Object.assign(feature, { getId: () => feature.id });
+				mockStyleProperties(feature);
 
 				const addGeoJsonMock = jest.fn();
 				let style: unknown = null;
@@ -1882,9 +1885,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					lineStringColor: "#FFFFFF",
 				} as unknown as TerraDrawAdapterStyling;
 
-				Object.assign(feature, { getProperty: () => "test" });
-				Object.assign(feature, { forEachProperty: () => {} });
-				Object.assign(feature, { getId: () => feature.id });
+				mockStyleProperties(feature);
 
 				const addGeoJsonMock = jest.fn();
 				let style: unknown = null;
@@ -1951,9 +1952,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					})),
 				});
 
-				Object.assign(feature, { getProperty: () => "test" });
-				Object.assign(feature, { forEachProperty: () => {} });
-				Object.assign(feature, { getId: () => feature.id });
+				mockStyleProperties(feature);
 
 				const addGeoJsonMock = jest.fn();
 				let style: unknown = null;
@@ -2226,9 +2225,7 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 					polygonOutlineColor: "#FFFFFF",
 				} as unknown as TerraDrawAdapterStyling;
 
-				Object.assign(feature, { getProperty: () => "test" });
-				Object.assign(feature, { forEachProperty: () => {} });
-				Object.assign(feature, { getId: () => feature.id });
+				mockStyleProperties(feature);
 
 				const addGeoJsonMock = jest.fn();
 				let style: unknown = null;
@@ -2619,6 +2616,25 @@ describe("TerraDrawGoogleMapsAdapter", () => {
 				expect(() => flushRaf()).toThrow(
 					"Feature could not be found by Google Maps API",
 				);
+			});
+
+			it("does not read properties twice when moving a feature", () => {
+				const point = MockPoint("a") as GeoJSONStoreFeatures;
+				const { mapped, update } = setupUpdate(point, null);
+				mapped.forEachProperty.mockImplementation((callback) => {
+					callback("point", "mode");
+					callback(false, "selected");
+				});
+				const read = jest.spyOn(mapped, "getProperty");
+				const moved = MockPoint("a", 1, 2) as GeoJSONStoreFeatures;
+				update({ ...moved, properties: { mode: "point", selected: false } });
+				expect(mapped.setGeometry).toHaveBeenCalledWith({ lat: 2, lng: 1 });
+				expect(read).not.toHaveBeenCalled();
+				expect(mapped.setProperty).not.toHaveBeenCalled();
+
+				update({ ...moved, properties: { mode: "point", label: "new" } });
+				expect(mapped.setProperty).toHaveBeenCalledWith("selected", undefined);
+				expect(mapped.setProperty).toHaveBeenCalledWith("label", "new");
 			});
 
 			it("updates point properties without replacing identical geometry", () => {

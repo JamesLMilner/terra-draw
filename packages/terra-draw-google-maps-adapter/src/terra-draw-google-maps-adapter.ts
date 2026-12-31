@@ -290,7 +290,6 @@ export class TerraDrawGoogleMapsAdapter extends TerraDrawFrameAdapter {
 			return {};
 		}
 
-		const mode = feature.getProperty("mode") as string;
 		const gmGeometry = feature.getGeometry();
 		if (!gmGeometry) {
 			throw new Error("Google Maps geometry not found");
@@ -302,7 +301,7 @@ export class TerraDrawGoogleMapsAdapter extends TerraDrawFrameAdapter {
 			properties[property] = value;
 		});
 
-		const calculatedStyles = this.styling[mode]({
+		const calculatedStyles = this.styling[properties.mode]({
 			type: "Feature",
 			id,
 			geometry: {
@@ -703,14 +702,21 @@ export class TerraDrawGoogleMapsAdapter extends TerraDrawFrameAdapter {
 
 			// Each property write can trigger a Data layer redraw.
 			const properties = updatedFeature.properties;
-			featureToUpdate.forEachProperty((_value, name) => {
+			const names = Object.keys(properties);
+			let unchanged = 0;
+			featureToUpdate.forEachProperty((value, name) => {
 				if (!Object.prototype.hasOwnProperty.call(properties, name)) {
 					featureToUpdate.setProperty(name, undefined);
+				} else if (value === properties[name]) {
+					unchanged++;
 				}
 			});
-			for (const name of Object.keys(properties)) {
-				if (featureToUpdate.getProperty(name) !== properties[name]) {
-					featureToUpdate.setProperty(name, properties[name]);
+			// Geometry-only updates already compared every property above.
+			if (unchanged !== names.length) {
+				for (const name of names) {
+					if (featureToUpdate.getProperty(name) !== properties[name]) {
+						featureToUpdate.setProperty(name, properties[name]);
+					}
 				}
 			}
 

@@ -110,6 +110,52 @@ describe("TerraDrawFrameAdapter", () => {
 		expect(adapter.renderFrame.mock.calls).toEqual([[empty, {}, true]]);
 	});
 
+	it("stops reading the store if has clears the adapter", () => {
+		const adapter = new FrameAdapter({});
+		const store = {
+			has: jest.fn(() => {
+				adapter.clear();
+				return true;
+			}),
+			copy: jest.fn(() => point(1)),
+		};
+		adapter.renderFromStore({
+			ids: [1, 2],
+			store,
+			restyle: false,
+			getStyles: () => ({}),
+		});
+		jest.advanceTimersToNextFrame();
+		expect(store.copy).not.toHaveBeenCalled();
+		expect(store.has).toHaveBeenCalledTimes(1);
+		expect(adapter.renderFrame).not.toHaveBeenCalled();
+	});
+
+	it("stops reading after copy clears the adapter and preserves newly queued work", () => {
+		const adapter = new FrameAdapter({});
+		const store = {
+			has: jest.fn(() => true),
+			copy: jest.fn(() => {
+				adapter.clear();
+				adapter.render({ ...empty, created: [point(3)] }, {});
+				return point(1);
+			}),
+		};
+		adapter.renderFromStore({
+			ids: [1, 2],
+			store,
+			restyle: false,
+			getStyles: () => ({}),
+		});
+		jest.advanceTimersToNextFrame();
+		expect(store.has).toHaveBeenCalledTimes(1);
+		expect(store.copy).toHaveBeenCalledTimes(1);
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame.mock.calls).toEqual([
+			[{ ...empty, created: [point(3)] }, {}, false],
+		]);
+	});
+
 	it("cancels a pending frame even if a clear listener throws", () => {
 		const adapter = new FrameAdapter({});
 		const draw = new TerraDraw({ adapter, modes: [new TerraDrawPointMode()] });
@@ -416,6 +462,60 @@ describe("TerraDrawFrameAdapter", () => {
 			deletedIds: [1],
 			created: [point(1, 9)],
 		});
+	});
+
+	it("keeps a first store paint as a creation when a newer snapshot arrives", () => {
+		const adapter = new FrameAdapter({});
+		adapter.render({ ...empty, created: [point(1)] }, {});
+		jest.advanceTimersToNextFrame();
+		adapter.renderFromStore({
+			ids: [1, 2],
+			store: { has: () => true, copy: (id) => point(Number(id)) },
+			restyle: false,
+			getStyles: () => ({}),
+		});
+		adapter.render(
+			{ ...empty, updated: [point(1, 3), point(2, 3), point(3, 3)] },
+			{},
+		);
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame.mock.calls[1][0]).toEqual({
+			...empty,
+			created: [point(2, 3)],
+			updated: [point(1, 3), point(3, 3)],
+		});
+	});
+
+	it("creates the latest snapshot when a direct update follows a store replacement", () => {
+		const adapter = new FrameAdapter({});
+		adapter.render({ ...empty, created: [point(1)] }, {});
+		jest.advanceTimersToNextFrame();
+		adapter.render({ ...empty, deletedIds: [1] }, {});
+		adapter.renderFromStore({
+			ids: [1],
+			store: { has: () => true, copy: () => point(1, 2) },
+			restyle: false,
+			getStyles: () => ({}),
+		});
+		adapter.render({ ...empty, updated: [point(1, 3)] }, {});
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame.mock.calls[1][0]).toEqual({
+			...empty,
+			deletedIds: [1],
+			created: [point(1, 3)],
+		});
+	});
+
+	it("seeds a partial render queued during deletion against the committed layer", () => {
+		const adapter = new FrameAdapter({});
+		adapter.render({ ...empty, created: [point(1)] }, {});
+		jest.advanceTimersToNextFrame();
+		const next = { ...empty, created: [point(2)], unchanged: [point(1, 3)] };
+		adapter.renderFrame.mockImplementationOnce(() => adapter.render(next, {}));
+		adapter.render({ ...empty, deletedIds: [1] }, {});
+		jest.advanceTimersToNextFrame();
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame.mock.calls[2][0]).toEqual(next);
 	});
 
 	it("ignores stale snapshots and cancels a reentrant frame on clear", () => {

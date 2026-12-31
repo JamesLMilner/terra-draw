@@ -219,6 +219,52 @@ describe("TerraDrawFrameAdapter", () => {
 		expect(options.getStyles).toHaveBeenCalledTimes(1);
 	});
 
+	it("uses the latest store and styling when the same ID is queued again", () => {
+		const adapter = new FrameAdapter({});
+		const first = {
+			ids: [0],
+			restyle: true,
+			store: { has: () => true, copy: jest.fn(() => point(0)) },
+			getStyles: jest.fn(() => ({})),
+		};
+		const styles = { point: jest.fn() };
+		adapter.renderFromStore(first);
+		adapter.renderFromStore({
+			ids: [0],
+			restyle: false,
+			store: { has: () => true, copy: () => point(0, 4) },
+			getStyles: () => styles,
+		});
+		jest.advanceTimersToNextFrame();
+		expect(first.store.copy).not.toHaveBeenCalled();
+		expect(first.getStyles).not.toHaveBeenCalled();
+		expect(adapter.renderFrame.mock.calls).toEqual([
+			[{ ...empty, created: [point(0, 4)] }, styles, true],
+		]);
+	});
+
+	it("resolves a repeated store ID after an intervening direct snapshot", () => {
+		const adapter = new FrameAdapter({});
+		const options = {
+			ids: [1],
+			restyle: false,
+			store: {
+				has: () => true,
+				copy: (id: string | number) => point(Number(id), 5),
+			},
+			getStyles: () => ({}),
+		};
+		adapter.renderFromStore(options);
+		adapter.render({ ...empty, updated: [point(1, 2)] }, {});
+		adapter.renderFromStore(options);
+		adapter.renderFromStore({ ...options, ids: [2, 3] });
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame.mock.calls[0][0]).toEqual({
+			...empty,
+			created: [point(1, 5), point(2, 5), point(3, 5)],
+		});
+	});
+
 	it("passes layer restyles through without collecting unchanged snapshots", () => {
 		class LayerAdapter extends FrameAdapter {
 			protected restylesLayer = true;
@@ -246,6 +292,72 @@ describe("TerraDrawFrameAdapter", () => {
 			true,
 		);
 		expect(store.copy).toHaveBeenCalledTimes(1);
+	});
+
+	it("remembers direct updates mixed with store changes on a self-restyling layer", () => {
+		class LayerAdapter extends FrameAdapter {
+			protected restylesLayer = true;
+		}
+		const adapter = new LayerAdapter({});
+		const options = {
+			store: {
+				has: () => true,
+				copy: (id: string | number) => point(Number(id), 2),
+			},
+			restyle: false,
+			getStyles: () => ({}),
+		};
+		adapter.render(
+			{ ...empty, updated: [point(1)], unchanged: [point(2)] },
+			{},
+		);
+		adapter.renderFromStore({ ...options, ids: [3] });
+		jest.advanceTimersToNextFrame();
+
+		adapter.renderFromStore({ ...options, ids: [1, 2, 3] });
+		jest.advanceTimersToNextFrame();
+		expect(adapter.renderFrame).toHaveBeenLastCalledWith(
+			{ ...empty, updated: [point(1, 2), point(2, 2), point(3, 2)] },
+			{},
+			false,
+		);
+	});
+
+	it("tracks layer membership across failed paints, edits, deletion and clear", () => {
+		class LayerAdapter extends FrameAdapter {
+			protected restylesLayer = true;
+		}
+		const adapter = new LayerAdapter({});
+		const paint = (exists: boolean) => {
+			adapter.renderFromStore({
+				ids: [0],
+				store: { has: () => exists, copy: () => point(0) },
+				restyle: false,
+				getStyles: () => ({}),
+			});
+			jest.advanceTimersToNextFrame();
+		};
+		adapter.renderFrame.mockImplementationOnce(() => {
+			throw new Error("paint failed");
+		});
+		expect(() => paint(true)).toThrow("paint failed");
+		paint(true);
+		paint(true);
+		paint(false);
+		paint(false);
+		paint(true);
+		adapter.clear();
+		paint(true);
+
+		const created = { ...empty, created: [point(0)] };
+		expect(adapter.renderFrame.mock.calls.map(([changes]) => changes)).toEqual([
+			created,
+			created,
+			{ ...empty, updated: [point(0)] },
+			{ ...empty, deletedIds: [0] },
+			created,
+			created,
+		]);
 	});
 
 	it("restyles live snapshots in order after a direct create and delete cancel out", () => {

@@ -18,8 +18,12 @@ class PendingFrame {
 	unchanged?: Map<FeatureId, GeoJSONStoreFeatures>;
 	created?: Set<FeatureId>;
 	deleted?: Set<FeatureId>;
+	// A direct edit can supply newer coordinates for a pending store read.
+	editedStoreIds?: Set<FeatureId>;
+	hasDirectUpdates = false;
 	restyle = false;
 	store?: RenderStore;
+	singleStoreId?: FeatureId;
 	styling!: () => TerraDrawStylingFunction;
 	frameId?: number;
 }
@@ -33,7 +37,8 @@ export abstract class TerraDrawFrameAdapter
 	// Some libraries restyle the entire layer via a callback.
 	protected restylesLayer = false;
 	private pending?: PendingFrame;
-	private rendered = new Map<FeatureId, GeoJSONStoreFeatures>();
+	private flushing?: PendingFrame;
+	private rendered?: Set<FeatureId> | Map<FeatureId, GeoJSONStoreFeatures>;
 
 	private getPendingFrame() {
 		if (this.pending === undefined) {
@@ -58,14 +63,25 @@ export abstract class TerraDrawFrameAdapter
 		if (restyle) {
 			frame.restyle = true;
 		}
-		for (const id of ids) {
-			frame.ids.set(id, undefined);
+		// Drag events often invalidate the same feature many times before paint.
+		if (frame.ids.size <= 1 && ids.length === 1) {
+			const id = ids[0];
+			if (frame.singleStoreId !== id) {
+				frame.ids.set(id, undefined);
+				frame.singleStoreId = id;
+			}
+		} else {
+			for (const id of ids) {
+				frame.ids.set(id, undefined);
+			}
 		}
 		this.schedule(frame, getStyles);
 	}
 
 	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
 		const frame = this.getPendingFrame();
+		// A direct snapshot or deletion can replace a queued store read.
+		frame.singleStoreId = undefined;
 		const { created, updated, deletedIds, unchanged } = changes;
 
 		if (
@@ -77,9 +93,11 @@ export abstract class TerraDrawFrameAdapter
 		}
 
 		if (this.usesFullSources && unchanged.length) {
+			// A paint in progress can still remove IDs. Defer that check to flush.
+			const rendered = this.flushing ? undefined : this.rendered;
 			frame.unchanged ??= new Map();
 			for (const feature of unchanged) {
-				if (feature.id !== undefined && !this.rendered.has(feature.id)) {
+				if (feature.id !== undefined && !rendered?.has(feature.id)) {
 					frame.unchanged.set(feature.id, feature);
 				}
 			}
@@ -90,7 +108,7 @@ export abstract class TerraDrawFrameAdapter
 				continue;
 			}
 			// A feature created and removed before its first paint needs no map operation.
-			if (!frame.created?.delete(id) || this.rendered.has(id)) {
+			if (!frame.created?.delete(id) || this.rendered?.has(id)) {
 				if (!frame.deleted) {
 					frame.deleted = new Set();
 				}
@@ -99,10 +117,21 @@ export abstract class TerraDrawFrameAdapter
 			frame.ids.set(id, null);
 		}
 
+		frame.hasDirectUpdates ||= updated.length > 0;
 		for (const feature of updated) {
-			if (feature.id !== undefined && frame.ids.get(feature.id) !== null) {
-				frame.ids.set(feature.id, feature);
+			const id = feature.id;
+			if (id === undefined) {
+				continue;
 			}
+			const pending = frame.ids.get(id);
+			if (pending === null) {
+				continue;
+			}
+			if (pending === undefined && frame.ids.has(id)) {
+				frame.editedStoreIds ??= new Set();
+				frame.editedStoreIds.add(id);
+			}
+			frame.ids.set(id, feature);
 		}
 
 		for (const feature of created) {
@@ -124,23 +153,33 @@ export abstract class TerraDrawFrameAdapter
 		styling: () => TerraDrawStylingFunction,
 	) {
 		frame.styling = styling;
-		if (frame.frameId !== undefined) {
-			return;
+		if (frame.frameId === undefined) {
+			this.requestFrame(frame);
 		}
+	}
 
+	private requestFrame(frame: PendingFrame) {
 		frame.frameId = requestAnimationFrame(() => {
 			if (this.pending !== frame) {
 				return;
 			}
 			// Detach before calling any styling or map code. Reentrant work belongs to the next frame.
 			this.pending = undefined;
-			this.flush(frame);
+			this.flushing = frame;
+			try {
+				this.flush(frame);
+			} finally {
+				this.flushing = undefined;
+			}
 		});
 	}
 
 	private flush(frame: PendingFrame) {
 		// A store or styling callback may clear this adapter during the flush.
-		const rendered = this.rendered;
+		// Layers that restyle themselves only need membership for future changes.
+		const rendered = (this.rendered ??= this.restylesLayer
+			? new Set<FeatureId>()
+			: new Map<FeatureId, GeoJSONStoreFeatures>());
 		const changes: TerraDrawChanges = {
 			created: [],
 			updated: [],
@@ -151,7 +190,11 @@ export abstract class TerraDrawFrameAdapter
 		frame.ids.forEach((snapshot, id) => {
 			let feature = snapshot;
 			if (snapshot === undefined && frame.store) {
-				feature = frame.store.has(id) ? frame.store.copy(id) : null;
+				const exists = frame.store.has(id);
+				if (rendered !== this.rendered) {
+					return;
+				}
+				feature = exists ? frame.store.copy(id) : null;
 			}
 			const deleted = frame.deleted?.has(id);
 			if (deleted || (!feature && rendered.has(id))) {
@@ -161,8 +204,10 @@ export abstract class TerraDrawFrameAdapter
 				return;
 			}
 			if (
+				deleted ||
 				frame.created?.has(id) ||
-				(snapshot === undefined && (deleted || !rendered.has(id)))
+				((snapshot === undefined || frame.editedStoreIds?.has(id)) &&
+					!rendered.has(id))
 			) {
 				changes.created.push(feature);
 			} else {
@@ -174,7 +219,7 @@ export abstract class TerraDrawFrameAdapter
 			return;
 		}
 
-		if (frame.restyle && !this.restylesLayer) {
+		if (frame.restyle && rendered instanceof Map) {
 			if (frame.ids.size === 0) {
 				changes.unchanged = Array.from(rendered.values());
 			} else {
@@ -211,16 +256,21 @@ export abstract class TerraDrawFrameAdapter
 			for (const id of changes.deletedIds) {
 				rendered.delete(id);
 			}
-			for (const feature of changes.created) {
-				rendered.set(feature.id as FeatureId, feature);
-			}
-			for (let i = 0; i < changes.updated.length; i++) {
-				const feature = changes.updated[i];
-				rendered.set(feature.id as FeatureId, feature);
+			const remember = (feature: GeoJSONStoreFeatures) => {
+				const id = feature.id as FeatureId;
+				if (rendered instanceof Set) {
+					rendered.add(id);
+				} else {
+					rendered.set(id, feature);
+				}
+			};
+			changes.created.forEach(remember);
+			// Store updates already have an ID in the set. Direct updates may not.
+			if (rendered instanceof Map || frame.hasDirectUpdates) {
+				changes.updated.forEach(remember);
 			}
 			for (let i = seedStart; i < changes.unchanged.length; i++) {
-				const feature = changes.unchanged[i];
-				rendered.set(feature.id as FeatureId, feature);
+				remember(changes.unchanged[i]);
 			}
 		}
 	}
@@ -234,7 +284,9 @@ export abstract class TerraDrawFrameAdapter
 				cancelAnimationFrame(this.pending.frameId);
 			}
 			this.pending = undefined;
-			this.rendered = new Map();
+			// Stop Map.forEach from reading more IDs if a store callback cleared us.
+			this.flushing?.ids.clear();
+			this.rendered = undefined;
 		}
 	}
 

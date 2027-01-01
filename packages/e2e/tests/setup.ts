@@ -118,15 +118,7 @@ export const expectPaths = async ({
 }) => {
 	const selector = "svg > g > path";
 
-	if (count > 0) {
-		await page.waitForSelector(selector);
-		expect(await page.locator(selector).count()).toBe(count);
-	} else {
-		await expect(
-			await page.locator(selector).count(),
-			`locator count should be 0 for selector ${selector}`,
-		).toBe(0);
-	}
+	await expect(page.locator(selector)).toHaveCount(count);
 };
 
 export const expectPathDimensions = async ({
@@ -142,15 +134,9 @@ export const expectPathDimensions = async ({
 }) => {
 	const selector = "svg > g > path";
 
-	const boundingBox = await page.locator(selector).nth(item).boundingBox();
-
-	expect(boundingBox?.width).toBe(width);
-	expect(boundingBox?.height).toBe(height);
-};
-
-const expectCloseTo = (actual: number, expected: number, tolerance = 1) => {
-	expect(actual).toBeGreaterThanOrEqual(expected - tolerance);
-	expect(actual).toBeLessThanOrEqual(expected + tolerance);
+	await expect
+		.poll(() => page.locator(selector).nth(item).boundingBox())
+		.toMatchObject({ width, height });
 };
 
 export const expectGroupPosition = async ({
@@ -165,14 +151,15 @@ export const expectGroupPosition = async ({
 }) => {
 	const selector = "svg > g > path";
 
-	const boundingBox = await page.locator(selector).boundingBox();
+	await expect(async () => {
+		const box = await page.locator(selector).boundingBox();
+		if (!box) {
+			throw new Error(`Selector ${selector} bounding box not found`);
+		}
 
-	if (!boundingBox) {
-		throw new Error(`Selector ${selector} bounding box not found`);
-	}
-
-	expectCloseTo(boundingBox.x, x);
-	expectCloseTo(boundingBox.y, y);
+		expect(Math.abs(box.x - x)).toBeLessThanOrEqual(1);
+		expect(Math.abs(box.y - y)).toBeLessThanOrEqual(1);
+	}).toPass({ timeout: 3000 });
 };
 
 export const drawRectangularPolygon = async ({

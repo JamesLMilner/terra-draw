@@ -1,7 +1,12 @@
 /**
  * @jest-environment jsdom
  */
-import { TerraDrawAdapterStyling, TerraDrawExtend } from "terra-draw";
+import {
+	GeoJSONStoreFeatures,
+	TerraDrawChanges,
+	TerraDrawAdapterStyling,
+	TerraDrawExtend,
+} from "terra-draw";
 
 import { TextDecoder, TextEncoder } from "util";
 global.TextDecoder = TextDecoder as typeof global.TextDecoder;
@@ -321,6 +326,53 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 	});
 
 	describe("render", () => {
+		it("sends only changed features and removed IDs between full refreshes", () => {
+			const request = jest
+				.spyOn(window, "requestAnimationFrame")
+				.mockReturnValue(0);
+			const map = createMapLibreGLMap();
+			const source = { setData: jest.fn(), updateData: jest.fn() };
+			(map.getSource as jest.Mock).mockReturnValue(source);
+			const adapter = new TerraDrawMapLibreGLAdapter({ map });
+			adapter.register(MockCallbacks());
+			const point = (id: number, x = 0): GeoJSONStoreFeatures => ({
+				type: "Feature",
+				id,
+				properties: { mode: "point" },
+				geometry: { type: "Point", coordinates: [x, 0] },
+			});
+			const style = jest.fn(TerraDrawExtend.getDefaultStyling);
+			const render = (change: Partial<TerraDrawChanges>) => {
+				adapter.render(
+					{
+						created: [],
+						updated: [],
+						unchanged: [],
+						deletedIds: [],
+						...change,
+					},
+					{ point: style },
+				);
+				request.mock.calls[request.mock.calls.length - 1][0](0);
+			};
+			render({ created: Array.from({ length: 1000 }, (_, id) => point(id)) });
+			expect(source.setData).toHaveBeenCalledTimes(1);
+			style.mockClear();
+			render({ updated: [point(1, 5)], deletedIds: [0] });
+			expect(style).toHaveBeenCalledTimes(1);
+			expect(source.setData).toHaveBeenCalledTimes(1);
+			expect(source.updateData).toHaveBeenCalledTimes(1);
+			expect(source.updateData.mock.calls[0][0]).toMatchObject({
+				add: [point(1, 5)],
+				remove: [0],
+			});
+			render({});
+			expect(source.setData.mock.calls[1][0].features).toHaveLength(999);
+			expect(source.setData.mock.calls[1][0].features[0]).toMatchObject(
+				point(1, 5),
+			);
+		});
+
 		it("creates layers and sources with no data passed", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 

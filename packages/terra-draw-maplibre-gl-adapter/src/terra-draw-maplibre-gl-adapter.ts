@@ -9,7 +9,10 @@ import {
 	GeoJSONStoreGeometries,
 } from "terra-draw";
 import { TerraDrawFrameAdapter } from "../../terra-draw-adapter-common/src/frame.adapter";
-import { GeoJSONSourceCache } from "../../terra-draw-adapter-common/src/geojson-source-cache";
+import {
+	GeoJSONSourceCache,
+	type SourceChanges,
+} from "../../terra-draw-adapter-common/src/geojson-source-cache";
 import {
 	type CircleLayerSpecification,
 	type FillLayerSpecification,
@@ -289,16 +292,22 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 		return id;
 	}
 
-	private _setGeoJSONLayerData<T extends GeoJSONStoreGeometries>(
-		featureType: Feature<T>["geometry"]["type"],
-		features: Feature<T>[],
+	private _setGeoJSONLayerData(
+		type: GeoJSONStoreGeometries["type"],
+		features: Iterable<Feature>,
+		diff?: SourceChanges,
 	) {
-		const id = `${this._prefixId}-${featureType.toLowerCase()}`;
-		(this._map.getSource(id) as GeoJSONSource).setData({
+		const id = `${this._prefixId}-${type.toLowerCase()}`;
+		const source = this._map.getSource(id) as GeoJSONSource;
+		// Adding an existing ID replaces its geometry and all its style properties.
+		if (diff && source.updateData) {
+			source.updateData(diff);
+			return;
+		}
+		source.setData({
 			type: "FeatureCollection",
-			features: features,
+			features: Array.from(features),
 		});
-		return id;
 	}
 
 	/**
@@ -491,7 +500,7 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
 				}
 			},
-			(type, features) => this._setGeoJSONLayerData(type, features),
+			(type, features, diff) => this._setGeoJSONLayerData(type, features, diff),
 		);
 	}
 
@@ -506,11 +515,11 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 		if (!this._currentModeCallbacks) {
 			return;
 		}
-		this._setGeoJSONLayerData<Point>("Point", []);
+		this._setGeoJSONLayerData("Point", []);
 
-		this._setGeoJSONLayerData<LineString>("LineString", []);
+		this._setGeoJSONLayerData("LineString", []);
 
-		this._setGeoJSONLayerData<Polygon>("Polygon", []);
+		this._setGeoJSONLayerData("Polygon", []);
 	}
 
 	public getCoordinatePrecision(): number {

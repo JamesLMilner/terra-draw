@@ -9,7 +9,10 @@ import {
 	GeoJSONStoreGeometries,
 } from "terra-draw";
 import { TerraDrawFrameAdapter } from "../../terra-draw-adapter-common/src/frame.adapter";
-import { GeoJSONSourceCache } from "../../terra-draw-adapter-common/src/geojson-source-cache";
+import {
+	GeoJSONSourceCache,
+	type SourceChanges,
+} from "../../terra-draw-adapter-common/src/geojson-source-cache";
 
 import { Feature, LineString, Point, Polygon } from "geojson";
 import {
@@ -102,14 +105,16 @@ export class TerraDrawMapboxGLAdapter extends TerraDrawFrameAdapter {
 	}
 
 	private _addGeoJSONSource(id: string, features: Feature[]) {
-		this._map.addSource(id, {
+		const source = {
 			type: "geojson",
 			data: {
 				type: "FeatureCollection",
 				features: features,
 			},
 			tolerance: 0,
-		});
+			dynamic: true,
+		} as const;
+		this._map.addSource(id, source);
 	}
 
 	private _addFillLayer(id: string) {
@@ -241,16 +246,54 @@ export class TerraDrawMapboxGLAdapter extends TerraDrawFrameAdapter {
 		return id;
 	}
 
-	private _setGeoJSONLayerData<T extends GeoJSONStoreGeometries>(
-		featureType: Feature<T>["geometry"]["type"],
-		features: Feature<T>[],
+	private pendingSources = new WeakMap<GeoJSONSource, Iterable<Feature>>();
+
+	private _setGeoJSONLayerData(
+		type: GeoJSONStoreGeometries["type"],
+		features: Iterable<Feature>,
+		diff?: SourceChanges,
 	) {
-		const id = `${this._prefixId}-${featureType.toLowerCase()}`;
-		(this._map.getSource(id) as GeoJSONSource).setData({
+		const id = `${this._prefixId}-${type.toLowerCase()}`;
+		const source = this._map.getSource(id) as GeoJSONSource;
+		// Mapbox 3.9 coalesces writes using the in-flight operation's mode.
+		// Wait before switching between full replacements and partial updates.
+		if (typeof source.updateData === "function" && !source.loaded()) {
+			const pending = this.pendingSources;
+			if (!pending.has(source)) {
+				source.once("data", () => {
+					const latest = pending.get(source);
+					pending.delete(source);
+					if (latest && this._map.getSource(id) === source) {
+						source.setData({
+							type: "FeatureCollection",
+							features: Array.from(latest),
+						});
+					}
+				});
+			}
+			pending.set(source, features);
+			return;
+		}
+		if (diff && source.updateData) {
+			source.updateData({
+				type: "FeatureCollection",
+				// Mapbox uses null geometry for deletion, which its GeoJSON types omit.
+				features: [
+					...diff.remove.map((id) => ({
+						type: "Feature" as const,
+						id,
+						geometry: null,
+						properties: {},
+					})),
+					...diff.add,
+				] as Feature[],
+			});
+			return;
+		}
+		source.setData({
 			type: "FeatureCollection",
-			features: features,
+			features: Array.from(features),
 		});
-		return id;
 	}
 
 	/**
@@ -468,7 +511,7 @@ export class TerraDrawMapboxGLAdapter extends TerraDrawFrameAdapter {
 					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
 				}
 			},
-			(type, features) => this._setGeoJSONLayerData(type, features),
+			(type, features, diff) => this._setGeoJSONLayerData(type, features, diff),
 		);
 	}
 
@@ -480,11 +523,11 @@ export class TerraDrawMapboxGLAdapter extends TerraDrawFrameAdapter {
 		super.clear();
 		this.sources = new GeoJSONSourceCache();
 		if (this._currentModeCallbacks) {
-			this._setGeoJSONLayerData<Point>("Point", []);
+			this._setGeoJSONLayerData("Point", []);
 
-			this._setGeoJSONLayerData<LineString>("LineString", []);
+			this._setGeoJSONLayerData("LineString", []);
 
-			this._setGeoJSONLayerData<Polygon>("Polygon", []);
+			this._setGeoJSONLayerData("Polygon", []);
 		}
 	}
 

@@ -274,6 +274,73 @@ describe("TerraDrawMapboxGLAdapter", () => {
 	});
 
 	describe("render", () => {
+		it("sends only changed features and removed IDs between full refreshes", () => {
+			const request = jest
+				.spyOn(window, "requestAnimationFrame")
+				.mockReturnValue(0);
+			const map = createMapboxGLMap();
+			const source = {
+				loaded: jest.fn(() => true),
+				once: jest.fn(),
+				setData: jest.fn(),
+				updateData: jest.fn(),
+			};
+			(map.getSource as jest.Mock).mockReturnValue(source);
+			const adapter = new TerraDrawMapboxGLAdapter({
+				map: map as mapboxgl.Map,
+			});
+			adapter.register(MockCallbacks());
+			const point = (id: number, x = 0): GeoJSONStoreFeatures => ({
+				type: "Feature",
+				id,
+				properties: { mode: "point" },
+				geometry: { type: "Point", coordinates: [x, 0] },
+			});
+			const style = jest.fn(TerraDrawExtend.getDefaultStyling);
+			const render = (change: Partial<TerraDrawChanges>) => {
+				adapter.render(
+					{
+						created: [],
+						updated: [],
+						unchanged: [],
+						deletedIds: [],
+						...change,
+					},
+					{ point: style },
+				);
+				request.mock.calls[request.mock.calls.length - 1][0](0);
+			};
+			render({ created: Array.from({ length: 1000 }, (_, id) => point(id)) });
+			expect(source.setData).toHaveBeenCalledTimes(1);
+			style.mockClear();
+			render({ updated: [point(1, 5)], deletedIds: [0] });
+			expect(style).toHaveBeenCalledTimes(1);
+			expect(source.setData).toHaveBeenCalledTimes(1);
+			expect(source.updateData).toHaveBeenCalledTimes(1);
+			expect(source.updateData.mock.calls[0][0]).toMatchObject({
+				type: "FeatureCollection",
+				features: [{ id: 0, geometry: null }, point(1, 5)],
+			});
+			expect(map.addSource).toHaveBeenCalledWith(
+				"td-point",
+				expect.objectContaining({ dynamic: true }),
+			);
+			render({});
+			expect(source.setData.mock.calls[1][0].features).toHaveLength(999);
+			expect(source.setData.mock.calls[1][0].features[0]).toMatchObject(
+				point(1, 5),
+			);
+			source.loaded.mockReturnValue(false);
+			render({ updated: [point(1, 6)] });
+			render({ updated: [point(1, 7)] });
+			expect(source.once).toHaveBeenCalledTimes(1);
+			expect(source.setData).toHaveBeenCalledTimes(2);
+			source.once.mock.calls[0][1]();
+			expect(source.setData.mock.calls[2][0].features[0]).toMatchObject(
+				point(1, 7),
+			);
+		});
+
 		it("batches direct calls and only restyles dirty features in the affected source", () => {
 			const request = jest
 				.spyOn(window, "requestAnimationFrame")

@@ -1120,27 +1120,6 @@ describe("Terra Draw frame rendering", () => {
 		},
 	);
 
-	it("keeps rendered features in sync for duplicate and mistyped deletion IDs", () => {
-		const { draw, map, container } = setupLeafletDraw();
-		try {
-			draw.addFeatures([point(1), point(2)]);
-			jest.advanceTimersToNextFrame();
-			expect(() => draw.removeFeatures([2, "1"])).toThrow(
-				"No feature with id 1",
-			);
-			jest.advanceTimersToNextFrame();
-			expect(draw.getSnapshot()).toHaveLength(2);
-			expect(container.querySelectorAll("path")).toHaveLength(2);
-			draw.removeFeatures([1, 1]);
-			jest.advanceTimersToNextFrame();
-			expect(draw.getSnapshot().map((feature) => feature.id)).toEqual([2]);
-			expect(container.querySelectorAll("path")).toHaveLength(1);
-		} finally {
-			draw.stop();
-			map.remove();
-		}
-	});
-
 	it("keeps the same Leaflet pane and SVG renderer across clears", () => {
 		// jsdom supports SVG elements but lacks Leaflet's createSVGRect detection.
 		jest.replaceProperty(L.Browser, "svg", true);

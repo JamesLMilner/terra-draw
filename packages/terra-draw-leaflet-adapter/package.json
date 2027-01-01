@@ -24,17 +24,13 @@
 		"format:quiet": "prettier --ignore-path .gitignore --write \"**/*.+(js|ts|json)\" --log-level=silent"
 	},
 	"type": "module",
-	"files": [
-		"dist",
-		"!dist/**/*.spec.d.ts"
-	],
 	"source": "src/terra-draw-leaflet-adapter.ts",
 	"exports": {
-		"types": "./dist/terra-draw-leaflet-adapter/src/terra-draw-leaflet-adapter.d.ts",
+		"types": "./dist/terra-draw-leaflet-adapter.d.ts",
 		"require": "./dist/terra-draw-leaflet-adapter.cjs",
 		"default": "./dist/terra-draw-leaflet-adapter.modern.js"
 	},
-	"types": "./dist/terra-draw-leaflet-adapter/src/terra-draw-leaflet-adapter.d.ts",
+	"types": "./dist/terra-draw-leaflet-adapter.d.ts",
 	"main": "./dist/terra-draw-leaflet-adapter.cjs",
 	"module": "./dist/terra-draw-leaflet-adapter.module.js",
 	"unpkg": "./dist/terra-draw-leaflet-adapter.umd.js",

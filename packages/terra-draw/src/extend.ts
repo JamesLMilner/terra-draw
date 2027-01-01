@@ -1,3 +1,8 @@
+export { TerraDrawFrameAdapter } from "./common/frame.adapter";
+export {
+	GeoJSONSourceCache,
+	type SourceChanges,
+} from "./common/geojson-source-cache";
 import { TerraDrawBaseAdapter, BaseAdapterConfig } from "./common/base.adapter";
 import {
 	Cursor,

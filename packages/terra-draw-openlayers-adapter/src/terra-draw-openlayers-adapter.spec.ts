@@ -23,6 +23,13 @@ jest.mock("ol/proj", () => ({
 jest.mock("ol/geom/Geometry", () => jest.fn());
 jest.mock("ol/proj/Projection", () => jest.fn());
 
+beforeEach(() => {
+	jest.useFakeTimers();
+});
+afterEach(() => {
+	jest.useRealTimers();
+});
+
 describe("TerraDrawOpenLayersAdapter", () => {
 	const MockPointerEvent = () =>
 		({
@@ -63,7 +70,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 			})),
 			Circle: jest.fn(() => ({})),
 			VectorLayer: jest.fn(),
-			VectorSource: jest.fn(),
+			VectorSource: jest.fn(() => ({ changed: jest.fn() })),
 			Stroke: jest.fn(() => ({})),
 			Projection: jest.fn(() => jest.fn()),
 			getUserProjection: jest.fn(),
@@ -179,6 +186,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 							}) as unknown as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const styles = VectorLayer.mock.calls[0][0].style;
 
@@ -226,6 +234,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 							}) as unknown as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const styles = VectorLayer.mock.calls[0][0].style;
 				const getGeometry = jest.fn(() => ({ getType: () => "Point" }));
@@ -265,6 +274,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 							}) as unknown as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const styles = VectorLayer.mock.calls[0][0].style;
 
@@ -298,6 +308,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 							}) as unknown as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const styles = VectorLayer.mock.calls[0][0].style;
 
@@ -325,6 +336,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 						point: () => ({}) as unknown as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const styles = VectorLayer.mock.calls[0][0].style;
 
@@ -505,18 +517,22 @@ describe("TerraDrawOpenLayersAdapter", () => {
 		let adapter: TerraDrawOpenLayersAdapter;
 		const map = MockOLMap();
 		let addFeature: jest.Mock;
+		let addFeatures: jest.Mock;
 		let removeFeature: jest.Mock;
 		let getFeatureById: jest.Mock;
 
 		beforeEach(() => {
 			addFeature = jest.fn();
+			addFeatures = jest.fn();
 			removeFeature = jest.fn();
 			getFeatureById = jest.fn();
 
 			const lib = MockLibInjectable();
 
 			lib.VectorSource = jest.fn(() => ({
+				changed: jest.fn(),
 				addFeature,
+				addFeatures,
 				removeFeature,
 				getFeatureById,
 			})) as unknown as (typeof lib)["VectorSource"];
@@ -543,6 +559,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					test: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(addFeature).not.toHaveBeenCalled();
 			expect(removeFeature).not.toHaveBeenCalled();
@@ -607,8 +624,11 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					polygon: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
-			expect(addFeature).toHaveBeenCalledTimes(3);
+			expect(addFeature).not.toHaveBeenCalled();
+			expect(addFeatures).toHaveBeenCalledTimes(1);
+			expect(addFeatures.mock.calls[0][0]).toHaveLength(3);
 			expect(removeFeature).not.toHaveBeenCalled();
 		});
 
@@ -638,6 +658,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					point: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(addFeature).toHaveBeenCalledTimes(1);
 
@@ -664,6 +685,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					point: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(getFeatureById).toHaveBeenCalledTimes(1);
 			expect(addFeature).toHaveBeenCalledTimes(2);
@@ -696,6 +718,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					point: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(addFeature).toHaveBeenCalledTimes(1);
 
@@ -710,6 +733,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					point: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(getFeatureById).toHaveBeenCalledTimes(1);
 			expect(addFeature).toHaveBeenCalledTimes(1);
@@ -742,6 +766,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					point: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(addFeature).toHaveBeenCalledTimes(1);
 
@@ -768,6 +793,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					point: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(getFeatureById).toHaveBeenCalledTimes(1);
 			expect(addFeature).toHaveBeenCalledTimes(2);
@@ -788,8 +814,10 @@ describe("TerraDrawOpenLayersAdapter", () => {
 			})) as unknown as (typeof lib)["GeoJSON"];
 
 			lib.VectorSource = jest.fn(() => ({
+				changed: jest.fn(),
 				clear,
 				addFeature: jest.fn(),
+				addFeatures: jest.fn(),
 			})) as unknown as (typeof lib)["VectorSource"];
 
 			adapter = new TerraDrawOpenLayersAdapter({
@@ -859,6 +887,7 @@ describe("TerraDrawOpenLayersAdapter", () => {
 					polygon: () => ({}) as unknown as TerraDrawAdapterStyling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			adapter.clear();
 
@@ -894,8 +923,10 @@ describe("TerraDrawOpenLayersAdapter", () => {
 			})) as unknown as (typeof lib)["GeoJSON"];
 
 			lib.VectorSource = jest.fn(() => ({
+				changed: jest.fn(),
 				clear,
 				addFeature: jest.fn(),
+				addFeatures: jest.fn(),
 			})) as unknown as (typeof lib)["VectorSource"];
 
 			adapter = new TerraDrawOpenLayersAdapter({

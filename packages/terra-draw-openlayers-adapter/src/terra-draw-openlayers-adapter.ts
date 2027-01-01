@@ -5,7 +5,6 @@ import {
 	TerraDrawChanges,
 	SetCursor,
 	TerraDrawStylingFunction,
-	GeoJSONStoreFeatures,
 	TerraDrawExtend,
 } from "terra-draw";
 
@@ -54,8 +53,10 @@ export type InjectableOL = {
 };
 
 export class TerraDrawOpenLayersAdapter
-	extends TerraDrawExtend.TerraDrawBaseAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
 {
+	protected restylesLayer = true;
+
 	constructor(
 		config: {
 			map: Map;
@@ -260,14 +261,6 @@ export class TerraDrawOpenLayersAdapter
 		}
 	}
 
-	private addFeature(feature: GeoJSONStoreFeatures) {
-		const olFeature = this._geoJSONReader.readFeature(feature, {
-			dataProjection: "EPSG:4326",
-			featureProjection: this._projection(),
-		}) as Feature<Geometry>;
-		this._vectorSource.addFeature(olFeature);
-	}
-
 	private removeFeature(id: TerraDrawExtend.FeatureId) {
 		const deleted = this._vectorSource.getFeatureById(id);
 		if (!deleted) {
@@ -401,21 +394,50 @@ export class TerraDrawOpenLayersAdapter
 	 * @param changes An object containing arrays of created, updated, and unchanged features to render.
 	 * @param styling An object mapping draw modes to feature styling functions
 	 */
-	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
+	protected renderFrame(
+		changes: TerraDrawChanges,
+		styling: TerraDrawStylingFunction,
+		restyle: boolean,
+	) {
 		this.stylingFunction = () => styling;
+		if (
+			restyle &&
+			!changes.created.length &&
+			!changes.updated.length &&
+			!changes.deletedIds.length
+		) {
+			this._vectorSource.changed();
+		}
 
 		changes.deletedIds.forEach((id) => {
 			this.removeFeature(id);
 		});
 
-		changes.updated.forEach((feature) => {
-			this.removeFeature(feature.id as TerraDrawExtend.FeatureId);
-			this.addFeature(feature);
-		});
+		if (!changes.updated.length && !changes.created.length) {
+			return;
+		}
 
-		changes.created.forEach((feature) => {
-			this.addFeature(feature);
-		});
+		const options = {
+			dataProjection: "EPSG:4326",
+			featureProjection: this._projection(),
+		};
+		const features: Feature<Geometry>[] = [];
+		for (const feature of changes.updated) {
+			this.removeFeature(feature.id as TerraDrawExtend.FeatureId);
+			features.push(
+				this._geoJSONReader.readFeature(feature, options) as Feature<Geometry>,
+			);
+		}
+		for (const feature of changes.created) {
+			features.push(
+				this._geoJSONReader.readFeature(feature, options) as Feature<Geometry>,
+			);
+		}
+		if (features.length === 1) {
+			this._vectorSource.addFeature(features[0]);
+		} else {
+			this._vectorSource.addFeatures(features);
+		}
 	}
 
 	/**
@@ -423,11 +445,8 @@ export class TerraDrawOpenLayersAdapter
 	 * @returns void
 	 * */
 	public clear() {
+		super.clear();
 		if (this._currentModeCallbacks) {
-			// Clean up state first
-			this._currentModeCallbacks.onClear();
-
-			// Then clean up rendering
 			this.clearLayers();
 		}
 	}

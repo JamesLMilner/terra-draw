@@ -3,10 +3,9 @@
 	"compilerOptions": {
 		"composite": true,
 		"outDir": "dist",
-		"rootDir": "..",
-		"declarationDir": "dist"
+		"rootDir": "src"
 	},
-	"include": ["src", "../terra-draw-adapter-common/src/frame.adapter.ts"],
+	"include": ["src"],
 	"references": [
 		{
 			"path": "../terra-draw"

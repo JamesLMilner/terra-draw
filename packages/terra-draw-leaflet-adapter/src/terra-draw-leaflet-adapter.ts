@@ -8,7 +8,6 @@ import {
 	GeoJSONStoreFeatures,
 	TerraDrawExtend,
 } from "terra-draw";
-import { TerraDrawFrameAdapter } from "../../terra-draw-adapter-common/src/frame.adapter";
 import type L from "leaflet";
 
 const markerAnchorCoordinates: Record<string, [number, number]> = {
@@ -32,7 +31,9 @@ function matchesStyle<T extends L.PathOptions>(current: T, style: T) {
 	return true;
 }
 
-export class TerraDrawLeafletAdapter extends TerraDrawFrameAdapter {
+export class TerraDrawLeafletAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
+{
 	constructor(
 		config: {
 			lib: typeof L;

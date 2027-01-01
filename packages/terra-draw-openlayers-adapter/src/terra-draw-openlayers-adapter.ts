@@ -10,7 +10,7 @@ import {
 
 import Feature, { FeatureLike } from "ol/Feature";
 import GeoJSON from "ol/format/GeoJSON";
-import Map from "ol/Map";
+import OLMap from "ol/Map";
 import Circle from "ol/style/Circle";
 import Fill from "ol/style/Fill";
 import Stroke from "ol/style/Stroke";
@@ -59,7 +59,7 @@ export class TerraDrawOpenLayersAdapter
 
 	constructor(
 		config: {
-			map: Map;
+			map: OLMap;
 			lib: InjectableOL;
 			zIndex?: number;
 		} & TerraDrawExtend.BaseAdapterConfig,
@@ -91,7 +91,7 @@ export class TerraDrawOpenLayersAdapter
 
 		const vectorLayer = new this._lib.VectorLayer({
 			source: vectorSource as unknown as VectorSource<never>,
-			style: (feature) => this.getStyles(feature, this.stylingFunction()),
+			style: (feature) => this.getStyles(feature),
 			zIndex: this.baseZIndex,
 		});
 
@@ -99,156 +99,131 @@ export class TerraDrawOpenLayersAdapter
 	}
 
 	private baseZIndex = 100000;
-	private stylingFunction = () => ({});
+	private styling: TerraDrawStylingFunction = {};
+	private styleCache = new Map<string, Style>();
 
 	private _lib: InjectableOL;
-	private _map: Map;
+	private _map: OLMap;
 	private _container: HTMLElement;
 	private _projection: () => Projection;
 	private _vectorSource: VectorSource<Feature<Geometry>>;
 	private _geoJSONReader: GeoJSON;
 
-	/**
-	 * Converts a hexadecimal color to RGB
-	 * @param hex a string of the hexadecimal string
-	 * @returns an object to red green and blue (RGB) color
-	 */
-	private hexToRGB(hex: string): { r: number; g: number; b: number } {
-		return {
-			r: parseInt(hex.slice(1, 3), 16),
-			g: parseInt(hex.slice(3, 5), 16),
-			b: parseInt(hex.slice(5, 7), 16),
-		};
+	// Older Terra Draw versions omit opacity values.
+	private rgba(hex: string, opacity = 1) {
+		const r = parseInt(hex.slice(1, 3), 16);
+		const g = parseInt(hex.slice(3, 5), 16);
+		const b = parseInt(hex.slice(5, 7), 16);
+		return `rgba(${r},${g},${b},${opacity})`;
 	}
 
-	private getStyles(feature: FeatureLike, styling: TerraDrawStylingFunction) {
+	private cacheStyle(key: string, style: Style) {
+		// Bound memory when styling functions produce unique values per feature.
+		if (this.styleCache.size >= 128) this.styleCache.clear();
+		this.styleCache.set(key, style);
+		return style;
+	}
+
+	private getStyles(feature: FeatureLike) {
 		const geometry = feature.getGeometry();
 		if (!geometry) {
 			return;
 		}
 		const key = geometry.getType() as "Point" | "LineString" | "Polygon";
 
-		return {
-			Point: (feature: FeatureLike) => {
-				const properties = feature.getProperties();
-				const style = styling[properties.mode]({
-					type: "Feature",
-					geometry: { type: "Point", coordinates: [] },
-					properties,
-				});
+		const properties = feature.getProperties();
+		const style = this.styling[properties.mode]({
+			type: "Feature",
+			geometry: { type: key, coordinates: [] },
+			properties,
+		});
 
-				if (style.markerUrl && style.markerWidth && style.markerHeight) {
-					// Backwards compatible read: older Terra Draw versions will not have this field in the interface
-					const markerAnchor = (style as { markerAnchor?: string })
-						.markerAnchor;
-					const resolvedMarkerAnchorCoordinates =
-						markerAnchorCoordinates[markerAnchor ?? "bottom"];
+		if (key === "Point") {
+			if (style.markerUrl && style.markerWidth && style.markerHeight) {
+				const cacheKey = `marker:${style.zIndex}:${style.markerWidth}:${style.markerHeight}:${style.markerAnchor}:${style.markerUrl}`;
+				const cached = this.styleCache.get(cacheKey);
+				if (cached) return cached;
+				const resolvedMarkerAnchorCoordinates =
+					markerAnchorCoordinates[style.markerAnchor ?? "bottom"];
 
-					return new this._lib.Style({
+				return this.cacheStyle(
+					cacheKey,
+					new this._lib.Style({
 						zIndex: this.baseZIndex + style.zIndex,
 						image: new this._lib.Icon({
-							src: style.markerUrl as string,
+							src: style.markerUrl,
 							width: style.markerWidth,
 							height: style.markerHeight,
 							anchor: resolvedMarkerAnchorCoordinates,
 						}),
-					});
-				}
+					}),
+				);
+			}
 
-				const {
-					r: pointR,
-					g: pointG,
-					b: pointB,
-				} = this.hexToRGB(style.pointColor);
-				const {
-					r: outlineR,
-					g: outlineG,
-					b: outlineB,
-				} = this.hexToRGB(style.pointOutlineColor);
+			const cacheKey = `point:${style.zIndex}:${style.pointWidth}:${style.pointOutlineWidth}:${style.pointColor}:${style.pointOpacity}:${style.pointOutlineColor}:${style.pointOutlineOpacity}`;
+			const cached = this.styleCache.get(cacheKey);
+			if (cached) return cached;
 
-				// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
-				const pointOpacity = (style as { pointOpacity?: number }).pointOpacity;
-				const pointOutlineOpacity = (style as { pointOutlineOpacity?: number })
-					.pointOutlineOpacity;
-
-				const fillColor = `rgba(${pointR},${pointG},${pointB},${pointOpacity === undefined ? 1 : pointOpacity})`;
-				const strokeColor = `rgba(${outlineR},${outlineG},${outlineB},${pointOutlineOpacity === undefined ? 1 : pointOutlineOpacity})`;
-
-				return new this._lib.Style({
+			return this.cacheStyle(
+				cacheKey,
+				new this._lib.Style({
 					zIndex: this.baseZIndex + style.zIndex,
 					image: new this._lib.Circle({
 						radius: style.pointWidth,
 						fill: new this._lib.Fill({
-							color: fillColor,
+							color: this.rgba(style.pointColor, style.pointOpacity),
 						}),
 						stroke: new this._lib.Stroke({
-							color: strokeColor,
+							color: this.rgba(
+								style.pointOutlineColor,
+								style.pointOutlineOpacity,
+							),
 							width: style.pointOutlineWidth,
 						}),
 					}),
-				});
-			},
-			LineString: (feature: FeatureLike) => {
-				const properties = feature.getProperties();
-				const style = styling[properties.mode]({
-					type: "Feature",
-					geometry: { type: "LineString", coordinates: [] },
-					properties,
-				});
+				}),
+			);
+		}
+		if (key === "LineString") {
+			const dash = Array.isArray(style.lineStringDash)
+				? style.lineStringDash
+				: undefined;
+			const cacheKey = `line:${style.zIndex}:${style.lineStringWidth}:${style.lineStringColor}:${style.lineStringOpacity}:${dash}`;
+			const cached = this.styleCache.get(cacheKey);
+			if (cached) return cached;
 
-				const { r, g, b } = this.hexToRGB(style.lineStringColor);
-
-				// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
-				const lineStringOpacity = (style as { lineStringOpacity?: number })
-					.lineStringOpacity;
-
-				// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
-				const lineStringDash = (style as { lineStringDash?: [number, number] })
-					.lineStringDash;
-
-				const color = `rgba(${r},${g},${b},${lineStringOpacity === undefined ? 1 : lineStringOpacity})`;
-
-				return new this._lib.Style({
+			return this.cacheStyle(
+				cacheKey,
+				new this._lib.Style({
 					zIndex: style.zIndex,
 					stroke: new this._lib.Stroke({
-						color,
+						color: this.rgba(style.lineStringColor, style.lineStringOpacity),
 						width: style.lineStringWidth,
-						lineDash: lineStringDash,
+						lineDash: dash?.slice(),
 					}),
-				});
-			},
-			Polygon: (feature: FeatureLike) => {
-				const properties = feature.getProperties();
-				const style = styling[properties.mode]({
-					type: "Feature",
-					geometry: { type: "Polygon", coordinates: [] },
+				}),
+			);
+		}
+		const cacheKey = `polygon:${style.zIndex}:${style.polygonOutlineWidth}:${style.polygonFillColor}:${style.polygonFillOpacity}:${style.polygonOutlineColor}:${style.polygonOutlineOpacity}`;
+		const cached = this.styleCache.get(cacheKey);
+		if (cached) return cached;
 
-					properties,
-				});
-
-				const polygonOutlineOpacity = (
-					style as { polygonOutlineOpacity?: number }
-				).polygonOutlineOpacity;
-
-				const { r, g, b } = this.hexToRGB(style.polygonFillColor);
-				const {
-					r: outlineR,
-					g: outlineG,
-					b: outlineB,
-				} = this.hexToRGB(style.polygonOutlineColor);
-
-				return new this._lib.Style({
-					zIndex: style.zIndex,
-					stroke: new this._lib.Stroke({
-						color: `rgba(${outlineR},${outlineG},${outlineB},${polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity})`,
-						width: style.polygonOutlineWidth,
-					}),
-					fill: new this._lib.Fill({
-						color: `rgba(${r},${g},${b},${style.polygonFillOpacity === undefined ? 1 : style.polygonFillOpacity})`,
-					}),
-				});
-			},
-		}[key](feature);
+		return this.cacheStyle(
+			cacheKey,
+			new this._lib.Style({
+				zIndex: style.zIndex,
+				stroke: new this._lib.Stroke({
+					color: this.rgba(
+						style.polygonOutlineColor,
+						style.polygonOutlineOpacity,
+					),
+					width: style.polygonOutlineWidth,
+				}),
+				fill: new this._lib.Fill({
+					color: this.rgba(style.polygonFillColor, style.polygonFillOpacity),
+				}),
+			}),
+		);
 	}
 
 	/**
@@ -259,14 +234,6 @@ export class TerraDrawOpenLayersAdapter
 		if (this._vectorSource) {
 			this._vectorSource.clear();
 		}
-	}
-
-	private removeFeature(id: TerraDrawExtend.FeatureId) {
-		const deleted = this._vectorSource.getFeatureById(id);
-		if (!deleted) {
-			return;
-		}
-		this._vectorSource.removeFeature(deleted);
 	}
 
 	/**
@@ -399,7 +366,7 @@ export class TerraDrawOpenLayersAdapter
 		styling: TerraDrawStylingFunction,
 		restyle: boolean,
 	) {
-		this.stylingFunction = () => styling;
+		this.styling = styling;
 		if (
 			restyle &&
 			!changes.created.length &&
@@ -409,9 +376,22 @@ export class TerraDrawOpenLayersAdapter
 			this._vectorSource.changed();
 		}
 
-		changes.deletedIds.forEach((id) => {
-			this.removeFeature(id);
-		});
+		const removed: Feature<Geometry>[] = [];
+		for (const id of changes.deletedIds) {
+			const feature = this._vectorSource.getFeatureById(id);
+			if (feature) removed.push(feature);
+		}
+		for (const update of changes.updated) {
+			const feature = this._vectorSource.getFeatureById(
+				update.id as TerraDrawExtend.FeatureId,
+			);
+			if (feature) removed.push(feature);
+		}
+		if (removed.length === 1) {
+			this._vectorSource.removeFeature(removed[0]);
+		} else if (removed.length > 1) {
+			this._vectorSource.removeFeatures(removed);
+		}
 
 		if (!changes.updated.length && !changes.created.length) {
 			return;
@@ -423,7 +403,6 @@ export class TerraDrawOpenLayersAdapter
 		};
 		const features: Feature<Geometry>[] = [];
 		for (const feature of changes.updated) {
-			this.removeFeature(feature.id as TerraDrawExtend.FeatureId);
 			features.push(
 				this._geoJSONReader.readFeature(feature, options) as Feature<Geometry>,
 			);
@@ -446,6 +425,7 @@ export class TerraDrawOpenLayersAdapter
 	 * */
 	public clear() {
 		super.clear();
+		this.styleCache.clear();
 		if (this._currentModeCallbacks) {
 			this.clearLayers();
 		}

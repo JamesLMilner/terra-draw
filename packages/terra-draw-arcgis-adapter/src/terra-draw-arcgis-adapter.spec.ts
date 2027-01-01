@@ -1,3 +1,4 @@
+/** @jest-environment jsdom */
 import MapView from "@arcgis/core/views/MapView.js";
 import Point from "@arcgis/core/geometry/Point";
 import Color from "@arcgis/core/Color";
@@ -64,6 +65,13 @@ const MockCallbacks = (
 	onClear: jest.fn(),
 	onReady: jest.fn(),
 	...overrides,
+});
+
+beforeEach(() => {
+	jest.useFakeTimers();
+});
+afterEach(() => {
+	jest.useRealTimers();
 });
 
 describe("TerraDrawArcGISMapsSDKAdapter", () => {
@@ -303,16 +311,15 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 		let adapter: TerraDrawArcGISMapsSDKAdapter;
 		let lib: any;
 		let mockedGraphicCall: any;
-		let mockedFeature: any;
 		let graphicsMock: any;
 		let removeMock: any;
 		beforeEach(() => {
 			map = createMockEsriMapView();
 			mockedGraphicCall = { x: 0, y: 0 };
-			mockedFeature = { x: 0, y: 0 };
 			graphicsMock = {
 				add: jest.fn(),
-				find: jest.fn().mockReturnValue(mockedFeature),
+				reorder: jest.fn(),
+				length: 0,
 			};
 			removeMock = jest.fn();
 			lib = {
@@ -324,6 +331,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 				Polyline: jest.fn(),
 				Polygon: jest.fn(),
 				SimpleMarkerSymbol: jest.fn(),
+				PictureMarkerSymbol: jest.fn(),
 				SimpleLineSymbol: jest.fn(),
 				SimpleFillSymbol: jest.fn(),
 				Graphic: jest.fn().mockReturnValue(mockedGraphicCall),
@@ -343,6 +351,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 		});
 
 		it("handles created ids", () => {
@@ -369,45 +378,76 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(graphicsMock.add).toHaveBeenCalledTimes(1);
 			expect(graphicsMock.add).toHaveBeenLastCalledWith(mockedGraphicCall, 0);
 			expect(removeMock).not.toHaveBeenCalled();
-		});
 
-		it("handles updated ids", () => {
 			adapter.render(
-				{
-					unchanged: [],
-					created: [],
-					deletedIds: [],
-					updated: [
-						{
-							id: "2",
-							type: "Feature",
-							geometry: {
-								type: "Point",
-								coordinates: [1, 1],
-							},
-							properties: {
-								mode: "test",
-							},
-						},
-					],
-				},
-				{
-					test: () => ({}) as any,
-				},
+				{ unchanged: [], created: [], updated: [], deletedIds: ["2"] },
+				{},
 			);
-
-			expect(graphicsMock.find).toHaveBeenCalledTimes(1);
-			expect(removeMock).toHaveBeenCalledTimes(1);
-			expect(removeMock).toHaveBeenLastCalledWith(mockedFeature);
-			expect(graphicsMock.add).toHaveBeenCalledTimes(1);
-			expect(graphicsMock.add).toHaveBeenLastCalledWith(mockedGraphicCall, 0);
+			jest.advanceTimersToNextFrame();
+			expect(removeMock).toHaveBeenCalledWith(mockedGraphicCall);
 		});
 
-		it("handles deleted ids", () => {
+		it("reuses the graphic across edits and restyles", () => {
+			const point = {
+				id: "2",
+				type: "Feature" as const,
+				geometry: { type: "Point" as const, coordinates: [1, 1] },
+				properties: { mode: "test" },
+			};
+			const empty = { unchanged: [], created: [], updated: [], deletedIds: [] };
+			const styling = {
+				test: () =>
+					({
+						zIndex: 0,
+						pointOpacity: 0.5,
+						pointOutlineOpacity: 1,
+					}) as TerraDrawAdapterStyling,
+			};
+
+			adapter.render({ ...empty, created: [point] }, styling);
+			jest.advanceTimersToNextFrame();
+
+			graphicsMock.length = 3;
+			const moved = {
+				...point,
+				geometry: { ...point.geometry, coordinates: [2, 3] },
+			};
+			adapter.render({ ...empty, updated: [moved] }, styling);
+			jest.advanceTimersToNextFrame();
+
+			expect(lib.Point).toHaveBeenLastCalledWith({ longitude: 2, latitude: 3 });
+			expect(mockedGraphicCall.geometry).toBe(lib.Point.mock.instances[1]);
+			expect(graphicsMock.reorder).toHaveBeenCalledWith(mockedGraphicCall, 0);
+
+			adapter.render(empty, {
+				test: () =>
+					({
+						zIndex: 30,
+						markerUrl: "pin.png",
+						markerWidth: 12,
+						markerHeight: 18,
+					}) as TerraDrawAdapterStyling,
+			});
+			jest.advanceTimersToNextFrame();
+
+			expect(mockedGraphicCall.symbol).toBe(
+				lib.PictureMarkerSymbol.mock.instances[0],
+			);
+			expect(graphicsMock.reorder).toHaveBeenLastCalledWith(
+				mockedGraphicCall,
+				2,
+			);
+			expect(lib.Graphic).toHaveBeenCalledTimes(1);
+			expect(graphicsMock.add).toHaveBeenCalledTimes(1);
+			expect(removeMock).not.toHaveBeenCalled();
+		});
+
+		it("ignores deletion of an unknown id", () => {
 			adapter.render(
 				{
 					unchanged: [],
@@ -419,10 +459,9 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
-			expect(graphicsMock.find).toHaveBeenCalledTimes(1);
-			expect(removeMock).toHaveBeenCalledTimes(1);
-			expect(removeMock).toHaveBeenCalledWith(mockedFeature);
+			expect(removeMock).not.toHaveBeenCalled();
 			expect(graphicsMock.add).not.toHaveBeenCalled();
 		});
 
@@ -453,6 +492,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => ({}) as any,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				expect(lib.Point).toHaveBeenCalledWith({
 					longitude: testCoordinates[0],
@@ -499,6 +539,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => testStyling as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const expected = {
 					color: mockColor,
@@ -536,6 +577,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => ({}) as any,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				expect(graphicsMock.add).toHaveBeenCalledWith(mockedGraphicCall, 0);
 			});
@@ -571,6 +613,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => ({}) as any,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				expect(lib.Polyline).toHaveBeenCalledWith({ paths: [testCoordinates] });
 				expect(lib.Graphic).toHaveBeenCalledWith(
@@ -580,11 +623,12 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 				);
 			});
 
-			it("symbolizes the linestring correctly", () => {
+			it("updates the same graphic from a solid fallback to a valid dash pattern", () => {
 				const mockColor = { r: 0, g: 0, b: 0, a: 0 } as Color;
 				lib.Color.fromHex.mockReturnValue(mockColor);
 				const testStyling: TerraDrawAdapterStyling = {
 					lineStringWidth: 3,
+					lineStringDash: [4, -1],
 					lineStringColor: "#000000",
 				} as unknown as TerraDrawAdapterStyling;
 				adapter.render(
@@ -610,6 +654,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => testStyling as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const expected = {
 					color: mockColor,
@@ -617,6 +662,27 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 				};
 
 				expect(lib.SimpleLineSymbol).toHaveBeenCalledWith(expected);
+
+				adapter.render(
+					{ created: [], updated: [], deletedIds: [], unchanged: [] },
+					{
+						test: () => ({
+							...testStyling,
+							lineStringDash: [4, 2] as [number, number],
+							lineStringOpacity: 0.5,
+						}),
+					},
+				);
+				jest.advanceTimersToNextFrame();
+
+				expect(lib.Graphic).toHaveBeenCalledTimes(1);
+				expect(
+					mockedGraphicCall.symbol.data.symbol.symbolLayers[0],
+				).toMatchObject({
+					width: 2.25,
+					color: [0, 0, 0, 128],
+					effects: [{ dashTemplate: [3, 1.5] }],
+				});
 			});
 
 			it("adds linestring at index 0", () => {
@@ -643,6 +709,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => ({}) as any,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				expect(graphicsMock.add).toHaveBeenCalledWith(mockedGraphicCall, 0);
 			});
@@ -680,6 +747,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => ({}) as any,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				expect(lib.Polygon).toHaveBeenCalledWith({ rings: testCoordinates });
 				expect(lib.Graphic).toHaveBeenCalledWith(
@@ -721,6 +789,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => testStyling as TerraDrawAdapterStyling,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				const expected = {
 					color: { ...mockColor, a: testStyling.polygonFillOpacity },
@@ -758,6 +827,7 @@ describe("TerraDrawArcGISMapsSDKAdapter", () => {
 						test: () => ({}) as any,
 					},
 				);
+				jest.advanceTimersToNextFrame();
 
 				expect(graphicsMock.add).toHaveBeenCalledWith(mockedGraphicCall, 0);
 			});

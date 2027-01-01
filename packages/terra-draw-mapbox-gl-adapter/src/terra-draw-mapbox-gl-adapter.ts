@@ -7,23 +7,25 @@ import {
 	TerraDrawStylingFunction,
 	TerraDrawExtend,
 	GeoJSONStoreGeometries,
+	type GeoJSONStoreFeatures,
 } from "terra-draw";
 
 import { Feature, LineString, Point, Polygon } from "geojson";
 import {
 	CircleLayerSpecification,
 	FillLayerSpecification,
+	type Map as MapboxMap,
 	LineLayerSpecification,
 	GeoJSONSource,
 	PointLike,
 } from "mapbox-gl";
 
 export class TerraDrawMapboxGLAdapter
-	extends TerraDrawExtend.TerraDrawBaseAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
 {
 	constructor(
 		config: {
-			map: mapboxgl.Map;
+			map: MapboxMap;
 			renderBelowLayerId?: string;
 			prefixId?: string;
 		} & TerraDrawExtend.BaseAdapterConfig,
@@ -37,14 +39,19 @@ export class TerraDrawMapboxGLAdapter
 		this._initialDragPan = this._map.dragPan.isEnabled();
 		this._renderBeforeLayerId = config.renderBelowLayerId;
 		this._prefixId = config.prefixId || "td";
+		this.markers = new GLMarkerImages(this._map, this._prefixId);
+		this._initialDoubleClickZoom = this._map.doubleClickZoom.isEnabled();
 	}
 
 	private _renderBeforeLayerId: string | undefined;
 	private _prefixId: string;
+	private markers: GLMarkerImages;
+	private _initialDoubleClickZoom: boolean;
 	private _initialDragPan: boolean;
 	private _initialDragRotate: boolean;
-	private _nextRender: number | undefined;
-	private _map: mapboxgl.Map;
+	protected usesFullSources = true;
+	private sources = new TerraDrawExtend.GeoJSONSourceCache();
+	private _map: MapboxMap;
 	private _container: HTMLElement;
 
 	private toGlDashArrayFromPixels(
@@ -69,45 +76,17 @@ export class TerraDrawMapboxGLAdapter
 		return [onPx / width, offPx / width];
 	}
 
-	// Marker state
-	private markerCounter = 0;
-	private markerMap = new Map<string, string>();
-
-	// MapLibre/Mapbox GL do not support sizing icons on both the X and Y axis independently
-	// To maintain compatibility we resize the image to the desired dimensions and then
-	// pass that to MapLibre/Mapbox GL as a base64 string
-	private resizeImage(
-		imageUrl: string,
-		width: number,
-		height: number,
-		callback: (resizedDataURL: string) => void,
-	) {
-		const img = new Image();
-		img.crossOrigin = "anonymous"; // if loading from remote source
-		img.onload = () => {
-			const canvas = document.createElement("canvas");
-			canvas.width = width;
-			canvas.height = height;
-			const ctx = canvas.getContext("2d");
-			if (!ctx) {
-				throw new Error("Could not get canvas context");
-			}
-			ctx.drawImage(img, 0, 0, width, height);
-			const resizedDataURL = canvas.toDataURL(); // base64 string
-			callback(resizedDataURL);
-		};
-		img.src = imageUrl;
-	}
-
 	private _addGeoJSONSource(id: string, features: Feature[]) {
-		this._map.addSource(id, {
+		const source = {
 			type: "geojson",
 			data: {
 				type: "FeatureCollection",
 				features: features,
 			},
 			tolerance: 0,
-		});
+			dynamic: true,
+		} as const;
+		this._map.addSource(id, source);
 	}
 
 	private _addFillLayer(id: string) {
@@ -239,54 +218,80 @@ export class TerraDrawMapboxGLAdapter
 		return id;
 	}
 
-	private _setGeoJSONLayerData<T extends GeoJSONStoreGeometries>(
-		featureType: Feature<T>["geometry"]["type"],
-		features: Feature<T>[],
+	private pendingSources = new WeakMap<
+		GeoJSONSource,
+		{
+			features: Iterable<Feature>;
+			updates?: Map<Feature["id"], Feature>;
+		}
+	>();
+
+	private _setGeoJSONLayerData(
+		type: GeoJSONStoreGeometries["type"],
+		features: Iterable<Feature>,
+		diff?: TerraDrawExtend.SourceChanges,
 	) {
-		const id = `${this._prefixId}-${featureType.toLowerCase()}`;
-		(this._map.getSource(id) as GeoJSONSource).setData({
-			type: "FeatureCollection",
-			features: features,
-		});
-		return id;
-	}
-
-	private changedIds: {
-		deletion: boolean;
-		points: boolean;
-		linestrings: boolean;
-		polygons: boolean;
-		styling: boolean;
-	} = {
-		deletion: false,
-		points: false,
-		linestrings: false,
-		polygons: false,
-		styling: false,
-	};
-
-	private updateChangedIds(changes: TerraDrawChanges) {
-		[...changes.updated, ...changes.created].forEach((feature) => {
-			if (feature.geometry.type === "Point") {
-				this.changedIds.points = true;
-			} else if (feature.geometry.type === "LineString") {
-				this.changedIds.linestrings = true;
-			} else if (feature.geometry.type === "Polygon") {
-				this.changedIds.polygons = true;
-			}
-		});
-
-		if (changes.deletedIds.length > 0) {
-			this.changedIds.deletion = true;
-		}
-
+		const id = `${this._prefixId}-${type.toLowerCase()}`;
+		const source = this._map.getSource(id) as GeoJSONSource | undefined;
+		// Replacing the map style can remove our sources before draw.stop().
+		if (!source) return;
+		// Mapbox 3.9 coalesces writes using the in-flight operation's mode.
+		// Queue the latest edit per ID until that write completes. A clear,
+		// restyle or deletion supersedes the queue with the live collection.
+		let pending = this.pendingSources.get(source);
 		if (
-			changes.created.length === 0 &&
-			changes.updated.length === 0 &&
-			changes.deletedIds.length === 0
+			pending ||
+			(typeof source.updateData === "function" && !source.loaded())
 		) {
-			this.changedIds.styling = true;
+			if (!pending) {
+				pending = { features, updates: new Map() };
+				this.pendingSources.set(source, pending);
+				source.once("data", () => {
+					const latest = this.pendingSources.get(source);
+					this.pendingSources.delete(source);
+					if (!latest || this._map.getSource(id) !== source) return;
+					if (latest.updates) {
+						source.updateData({
+							type: "FeatureCollection",
+							features: Array.from(latest.updates.values()),
+						});
+					} else {
+						source.setData({
+							type: "FeatureCollection",
+							features: Array.from(latest.features),
+						});
+					}
+				});
+			}
+			pending.features = features;
+			if (!diff || diff.remove.length) {
+				pending.updates = undefined;
+			} else if (pending.updates) {
+				for (const feature of diff.add)
+					pending.updates.set(feature.id, feature);
+			}
+			return;
 		}
+		if (diff && source.updateData) {
+			source.updateData({
+				type: "FeatureCollection",
+				// Mapbox uses null geometry for deletion, which its GeoJSON types omit.
+				features: [
+					...diff.remove.map((id) => ({
+						type: "Feature" as const,
+						id,
+						geometry: null,
+						properties: {},
+					})),
+					...diff.add,
+				] as Feature[],
+			});
+			return;
+		}
+		source.setData({
+			type: "FeatureCollection",
+			features: Array.from(features),
+		});
 	}
 
 	/**
@@ -374,6 +379,7 @@ export class TerraDrawMapboxGLAdapter
 	 * @param enabled Set to true to enable double-click to zoom, or false to disable it.
 	 */
 	public setDoubleClickToZoom(enabled: boolean) {
+		if (!this._initialDoubleClickZoom) return;
 		if (enabled) {
 			this._map.doubleClickZoom.enable();
 		} else {
@@ -381,211 +387,102 @@ export class TerraDrawMapboxGLAdapter
 		}
 	}
 
-	/**
-	 * Renders GeoJSON features on the map using the provided styling configuration.
-	 * @param changes An object containing arrays of created, updated, and unchanged features to render.
-	 * @param styling An object mapping draw modes to feature styling functions
-	 */
-	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
-		this.updateChangedIds(changes);
-
-		if (this._nextRender) {
-			cancelAnimationFrame(this._nextRender);
-		}
-
-		// Because Mapbox GL makes us pass in a full re-render of all the features
-		// we can do debounce rendering to only render the last render in a given
-		// frame bucket (16ms)
-		this._nextRender = requestAnimationFrame(() => {
-			// Get a map of the changed feature IDs by geometry type
-			// We use this to determine which MB layers need to be updated
-
-			const features = [
-				...changes.created,
-				...changes.updated,
-				...changes.unchanged,
-			];
-
-			const points = [];
-			const linestrings = [];
-			const polygons = [];
-
-			for (let i = 0; i < features.length; i++) {
-				const feature = features[i];
-				const { properties } = feature;
-				const mode = properties.mode as string;
-				const styles = styling[mode](feature);
-
-				// Set the zIndex property for the feature regardless of geometry type
-				// NOTE: Render ordering is predominately controlled by the layer order.
-				// In this instance we are only controlling the zIndex order in relation to the layer itself. Since we have a
-				// layer for each geometry type, the zIndex is only used to control the order of features within that layer.
-				// Long term we need to consider how to handle zIndex ordering across multiple geometry types.
-				properties.zIndex = styles.zIndex;
-
-				if (feature.geometry.type === "Point") {
-					const pointOpacity = (styles as { pointOpacity?: number })
-						.pointOpacity;
-					const pointOutlineOpacity = (
-						styles as { pointOutlineOpacity?: number }
-					).pointOutlineOpacity;
-
-					properties.pointColor = styles.pointColor;
-					properties.pointOutlineColor = styles.pointOutlineColor;
-					properties.pointOutlineWidth = styles.pointOutlineWidth;
-					properties.pointOutlineOpacity =
-						pointOutlineOpacity === undefined ? 1 : pointOutlineOpacity;
-					properties.pointWidth = styles.pointWidth;
-					properties.pointOpacity =
-						pointOpacity === undefined ? 1 : pointOpacity;
-					// Backwards compatible read: older Terra Draw versions will not have this field in the interface
-					const markerAnchor = (styles as { markerAnchor?: string })
-						.markerAnchor;
-					properties.markerAnchor = markerAnchor ?? "bottom";
-
-					if (
-						styles.markerUrl &&
-						styles.markerWidth &&
-						styles.markerHeight &&
-						!this.markerMap.has(styles.markerUrl)
-					) {
-						const id = `marker-${this.markerCounter++}`;
-
-						this.resizeImage(
-							styles.markerUrl,
-							styles.markerWidth,
-							styles.markerHeight,
-							(resizedDataURL) => {
-								this._map.loadImage(resizedDataURL, (error, image) => {
-									if (!image || error) {
-										// eslint-disable-next-line no-console
-										console.error(
-											`Error loading marker image: ${styles.markerUrl}`,
-											error,
-										);
-										return;
-									}
-
-									this._map.addImage(id, image);
-
-									// We have to set these all explicitly as loadImage is async
-									// and the render will have already happened at this point
-
-									this._map.setLayoutProperty(
-										`${this._prefixId}-point-marker`,
-										"icon-image",
-										id,
-									);
-								});
-							},
-						);
-
-						this.markerMap.set(styles.markerUrl as string, id);
-						properties.markerId = id;
-						properties.pointWidth = 0; // Make circle invisible
-					} else if (
-						styles.markerUrl &&
-						this.markerMap.has(styles.markerUrl as string)
-					) {
-						// Image already loaded
-						properties.markerId = this.markerMap.get(
-							styles.markerUrl,
-						) as string;
-
-						properties.pointWidth = 0;
-					}
-
-					points.push(feature);
-				} else if (feature.geometry.type === "LineString") {
-					properties.lineStringDash = this.toGlDashArrayFromPixels(
-						// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
-						(styles as { lineStringDash?: [number, number] }).lineStringDash,
-						styles.lineStringWidth,
-					);
-
-					properties.lineStringColor = styles.lineStringColor;
-					properties.lineStringWidth = styles.lineStringWidth;
-					// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
-					const lineStringOpacity = (styles as { lineStringOpacity?: number })
-						.lineStringOpacity;
-					properties.lineStringOpacity =
-						lineStringOpacity === undefined ? 1 : lineStringOpacity;
-					linestrings.push(feature);
-				} else if (feature.geometry.type === "Polygon") {
-					const polygonOutlineOpacity = (
-						styles as { polygonOutlineOpacity?: number }
-					).polygonOutlineOpacity;
-
-					properties.polygonFillColor = styles.polygonFillColor;
-					properties.polygonFillOpacity = styles.polygonFillOpacity;
-					properties.polygonOutlineOpacity =
-						polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
-					properties.polygonOutlineColor = styles.polygonOutlineColor;
-					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
-					polygons.push(feature);
-				}
-			}
-
-			// If deletion occurred we always have to update all layers
-			// as we don't know the type (TODO: perhaps we could pass that back?)
-			const deletionOccurred = this.changedIds.deletion;
-			const styleUpdatedOccurred = this.changedIds.styling;
-			const forceUpdate = deletionOccurred || styleUpdatedOccurred;
-
-			// Determine if we need to update each layer by geometry type
-			const updatePoints = forceUpdate || this.changedIds.points;
-			const updateLineStrings = forceUpdate || this.changedIds.linestrings;
-			const updatedPolygon = forceUpdate || this.changedIds.polygons;
-
-			if (updatePoints) {
-				this._setGeoJSONLayerData<Point>("Point", points as Feature<Point>[]);
-			}
-
-			if (updateLineStrings) {
-				this._setGeoJSONLayerData<LineString>(
-					"LineString",
-					linestrings as Feature<LineString>[],
-				);
-			}
-
-			if (updatedPolygon) {
-				this._setGeoJSONLayerData<Polygon>(
-					"Polygon",
-					polygons as Feature<Polygon>[],
-				);
-			}
-
-			// Reset changed ids
-			this.changedIds = {
-				points: false,
-				linestrings: false,
-				polygons: false,
-				deletion: false,
-				styling: false,
-			};
-		});
+	protected renderFrame(
+		changes: TerraDrawChanges,
+		styling: TerraDrawStylingFunction,
+		restyle: boolean,
+	) {
+		const sources = this.sources;
+		sources.update(
+			changes,
+			restyle,
+			(feature) => {
+				if (sources === this.sources) this.styleFeature(feature, styling);
+			},
+			(type, features, diff) => {
+				if (sources === this.sources)
+					this._setGeoJSONLayerData(type, features, diff);
+			},
+		);
 	}
 
-	/**
-	 * Clears the map and store of all rendered data layers
-	 * @returns void
-	 * */
-	public clear() {
-		if (this._currentModeCallbacks) {
-			// Clear up state first
-			this._currentModeCallbacks.onClear();
+	private styleFeature(
+		feature: GeoJSONStoreFeatures,
+		styling: TerraDrawStylingFunction,
+	) {
+		const { properties } = feature;
+		const mode = properties.mode as string;
+		const styles = styling[mode](feature);
 
-			// TODO: This is necessary to prevent render artifacts, perhaps there is a nicer solution?
-			if (this._nextRender) {
-				cancelAnimationFrame(this._nextRender);
-				this._nextRender = undefined;
+		// Set the zIndex property for the feature regardless of geometry type
+		// NOTE: Render ordering is predominately controlled by the layer order.
+		// In this instance we are only controlling the zIndex order in relation to the layer itself. Since we have a
+		// layer for each geometry type, the zIndex is only used to control the order of features within that layer.
+		// Long term we need to consider how to handle zIndex ordering across multiple geometry types.
+		properties.zIndex = styles.zIndex;
+
+		if (feature.geometry.type === "Point") {
+			const pointOpacity = (styles as { pointOpacity?: number }).pointOpacity;
+			const pointOutlineOpacity = (styles as { pointOutlineOpacity?: number })
+				.pointOutlineOpacity;
+
+			properties.pointColor = styles.pointColor;
+			properties.pointOutlineColor = styles.pointOutlineColor;
+			properties.pointOutlineWidth = styles.pointOutlineWidth;
+			properties.pointOutlineOpacity =
+				pointOutlineOpacity === undefined ? 1 : pointOutlineOpacity;
+			properties.pointWidth = styles.pointWidth;
+			properties.pointOpacity = pointOpacity === undefined ? 1 : pointOpacity;
+			// Backwards compatible read: older Terra Draw versions will not have this field in the interface
+			const markerAnchor = (styles as { markerAnchor?: string }).markerAnchor;
+			properties.markerAnchor = markerAnchor ?? "bottom";
+
+			const { markerUrl, markerWidth, markerHeight } = styles;
+			if (markerUrl && markerWidth && markerHeight) {
+				properties.markerId = this.markers.get(
+					markerUrl,
+					markerWidth,
+					markerHeight,
+				);
+				properties.pointWidth = 0;
+				properties.pointOutlineWidth = 0;
 			}
+		} else if (feature.geometry.type === "LineString") {
+			properties.lineStringDash = this.toGlDashArrayFromPixels(
+				// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
+				(styles as { lineStringDash?: [number, number] }).lineStringDash,
+				styles.lineStringWidth,
+			);
 
-			this._setGeoJSONLayerData<Point>("Point", []);
+			properties.lineStringColor = styles.lineStringColor;
+			properties.lineStringWidth = styles.lineStringWidth;
+			// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
+			const lineStringOpacity = (styles as { lineStringOpacity?: number })
+				.lineStringOpacity;
+			properties.lineStringOpacity =
+				lineStringOpacity === undefined ? 1 : lineStringOpacity;
+		} else if (feature.geometry.type === "Polygon") {
+			const polygonOutlineOpacity = (
+				styles as { polygonOutlineOpacity?: number }
+			).polygonOutlineOpacity;
 
-			this._setGeoJSONLayerData<LineString>("LineString", []);
+			properties.polygonFillColor = styles.polygonFillColor;
+			properties.polygonFillOpacity = styles.polygonFillOpacity;
+			properties.polygonOutlineOpacity =
+				polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
+			properties.polygonOutlineColor = styles.polygonOutlineColor;
+			properties.polygonOutlineWidth = styles.polygonOutlineWidth;
+		}
+	}
 
-			this._setGeoJSONLayerData<Polygon>("Polygon", []);
+	public clear() {
+		try {
+			super.clear();
+		} finally {
+			this.sources = new TerraDrawExtend.GeoJSONSourceCache();
+			if (this._currentModeCallbacks) {
+				for (const type of geometryTypes) this._setGeoJSONLayerData(type, []);
+			}
 		}
 	}
 
@@ -594,16 +491,25 @@ export class TerraDrawMapboxGLAdapter
 	}
 
 	public unregister(): void {
+		if (!this._currentModeCallbacks) return;
 		super.unregister();
+		this.pendingSources = new WeakMap();
 
-		this._map.removeLayer(`${this._prefixId}-point`);
-		this._map.removeLayer(`${this._prefixId}-point-marker`);
-		this._map.removeSource(`${this._prefixId}-point`);
-		this._map.removeLayer(`${this._prefixId}-linestring`);
-		this._map.removeSource(`${this._prefixId}-linestring`);
-		this._map.removeLayer(`${this._prefixId}-polygon`);
-		this._map.removeLayer(`${this._prefixId}-polygon-outline`);
-		this._map.removeSource(`${this._prefixId}-polygon`);
+		for (const suffix of [
+			"point",
+			"point-marker",
+			"linestring",
+			"polygon",
+			"polygon-outline",
+		]) {
+			const id = `${this._prefixId}-${suffix}`;
+			if (this._map.getLayer(id)) this._map.removeLayer(id);
+		}
+		for (const suffix of ["point", "linestring", "polygon"]) {
+			const id = `${this._prefixId}-${suffix}`;
+			if (this._map.getSource(id)) this._map.removeSource(id);
+		}
+		this.markers.clear();
 	}
 
 	public register(callbacks: TerraDrawExtend.TerraDrawCallbacks) {
@@ -625,14 +531,80 @@ export class TerraDrawMapboxGLAdapter
 		);
 
 		if (this._renderBeforeLayerId) {
-			this._map.moveLayer(pointId, this._renderBeforeLayerId);
+			this._map.moveLayer(`${pointId}-marker`, this._renderBeforeLayerId);
+			this._map.moveLayer(pointId, `${pointId}-marker`);
 			this._map.moveLayer(lineStringId, pointId);
 			this._map.moveLayer(polygonStringId + "-outline", lineStringId);
-			this._map.moveLayer(polygonStringId, polygonStringId + "-outline");
+			this._map.moveLayer(polygonStringId, `${polygonStringId}-outline`);
 		}
 
 		if (this._currentModeCallbacks?.onReady) {
 			this._currentModeCallbacks.onReady();
 		}
+	}
+}
+
+type GeometryType = GeoJSONStoreGeometries["type"];
+const geometryTypes: GeometryType[] = ["Point", "LineString", "Polygon"];
+// Resize once per URL and size without encoding and loading a second image.
+class GLMarkerImages {
+	private nextId = 0;
+	private images = new Map<
+		string,
+		{ id: string; state: "loading" | "loaded" | "failed" }
+	>();
+
+	constructor(
+		private map: MapboxMap,
+		private prefix: string,
+	) {}
+
+	get(url: string, width: number, height: number) {
+		const key = `${width}x${height}:${url}`;
+		// Retry a failed request under the same ID so existing features recover too.
+		let entry = this.images.get(key);
+		if (entry && entry.state !== "failed") return entry.id;
+		if (!entry) {
+			let id: string;
+			do {
+				id = `${this.prefix}-marker-${this.nextId++}`;
+			} while (this.map.hasImage(id));
+			entry = { id, state: "loading" };
+			this.images.set(key, entry);
+		}
+		entry.state = "loading";
+		const { id } = entry;
+		const image = new Image();
+		image.crossOrigin = "anonymous";
+		image.onerror = () => {
+			entry.state = "failed";
+		};
+		image.onload = () => {
+			// A late callback may belong to a previous registration.
+			if (this.images.get(key) !== entry || this.map.hasImage(id)) return;
+			const canvas = document.createElement("canvas");
+			canvas.width = Math.max(1, Math.round(width));
+			canvas.height = Math.max(1, Math.round(height));
+			const context = canvas.getContext("2d");
+			if (!context) {
+				entry.state = "failed";
+				return;
+			}
+			context.drawImage(image, 0, 0, canvas.width, canvas.height);
+			this.map.addImage(
+				id,
+				context.getImageData(0, 0, canvas.width, canvas.height),
+			);
+			entry.state = "loaded";
+		};
+		image.src = url;
+		return id;
+	}
+
+	clear() {
+		for (const { id, state } of this.images.values()) {
+			if (state === "loaded" && this.map.hasImage(id)) this.map.removeImage(id);
+		}
+		this.images.clear();
 	}
 }

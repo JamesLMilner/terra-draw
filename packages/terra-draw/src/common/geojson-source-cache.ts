@@ -1,19 +1,27 @@
+import type { TerraDrawChanges } from "../common";
 import type {
-	TerraDrawChanges,
-	TerraDrawExtend,
+	FeatureId,
 	GeoJSONStoreFeatures,
 	GeoJSONStoreGeometries,
-} from "terra-draw";
-
-type FeatureId = TerraDrawExtend.FeatureId;
+} from "../store/store";
 type GeometryType = GeoJSONStoreGeometries["type"];
 
 const types: GeometryType[] = ["Point", "LineString", "Polygon"];
 
-// GL sources require a complete collection per geometry type. Keep the styled
-// features separate from the raw snapshots passed to user styling functions.
+export type SourceChanges = {
+	add: GeoJSONStoreFeatures[];
+	remove: FeatureId[];
+};
+
+type Publish = (
+	type: GeometryType,
+	features: Iterable<GeoJSONStoreFeatures>,
+	diff?: SourceChanges,
+) => void;
+
+// Keep styled features for full refreshes and sources without incremental updates.
 export class GeoJSONSourceCache {
-	private dirty = new Set<GeometryType>();
+	private dirty = new Map<GeometryType, SourceChanges>();
 	private sources = {
 		Point: new Map<FeatureId, GeoJSONStoreFeatures>(),
 		LineString: new Map<FeatureId, GeoJSONStoreFeatures>(),
@@ -27,19 +35,19 @@ export class GeoJSONSourceCache {
 		changes: TerraDrawChanges,
 		restyle: boolean,
 		style: (feature: GeoJSONStoreFeatures) => void,
-		setData: (type: GeometryType, features: GeoJSONStoreFeatures[]) => void,
+		publish: Publish,
 	) {
-		// A style or setData callback may submit newer changes during this batch.
+		// A style or publish callback may submit newer changes during this batch.
 		if (this.updating) {
 			this.queued ??= [];
 			this.queued.push(() =>
-				this.applyChanges(changes, restyle, style, setData),
+				this.applyChanges(changes, restyle, style, publish),
 			);
 			return;
 		}
 		this.updating = true;
 		try {
-			this.applyChanges(changes, restyle, style, setData);
+			this.applyChanges(changes, restyle, style, publish);
 			if (this.queued) {
 				for (const apply of this.queued) {
 					apply();
@@ -51,10 +59,19 @@ export class GeoJSONSourceCache {
 		}
 	}
 
+	private changesFor(type: GeometryType) {
+		let diff = this.dirty.get(type);
+		if (!diff) {
+			diff = { add: [], remove: [] };
+			this.dirty.set(type, diff);
+		}
+		return diff;
+	}
+
 	private remove(id: FeatureId, except?: GeometryType) {
 		for (const type of types) {
 			if (type !== except && this.sources[type].delete(id)) {
-				this.dirty.add(type);
+				this.changesFor(type).remove.push(id);
 				return;
 			}
 		}
@@ -73,9 +90,11 @@ export class GeoJSONSourceCache {
 		changes: TerraDrawChanges,
 		restyle: boolean,
 		style: (feature: GeoJSONStoreFeatures) => void,
-		setData: (type: GeometryType, features: GeoJSONStoreFeatures[]) => void,
+		publish: Publish,
 	) {
 		const dirty = this.dirty;
+		// A failed batch may have partially reached the map. Retry from the cache.
+		const retry = dirty.size > 0;
 		const { created, updated, unchanged, deletedIds } = changes;
 		for (const id of deletedIds) {
 			this.remove(id);
@@ -91,6 +110,7 @@ export class GeoJSONSourceCache {
 				? new Set<FeatureId>()
 				: undefined;
 		let lastType: GeometryType | undefined;
+		let additions: GeoJSONStoreFeatures[] | undefined;
 		for (const group of [created, updated, unchanged]) {
 			const isUnchanged = group === unchanged;
 			const skipDeleted = group === created ? undefined : deleted;
@@ -121,10 +141,11 @@ export class GeoJSONSourceCache {
 				if (source.size !== size && !isUnchanged) {
 					this.remove(id, type);
 				}
-				if (type !== lastType) {
-					dirty.add(type);
+				if (type !== lastType || !additions) {
+					additions = this.changesFor(type).add;
 					lastType = type;
 				}
+				additions.push(feature);
 			}
 		}
 
@@ -132,16 +153,18 @@ export class GeoJSONSourceCache {
 		// needs to publish all sources without any changed IDs.
 		if (restyle && !dirty.size) {
 			for (const type of types) {
-				dirty.add(type);
+				this.changesFor(type);
 			}
 		}
-		dirty.forEach((type) => {
+		dirty.forEach((diff, type) => {
 			// Remove before calling map code so a nested update cannot retry this write.
 			dirty.delete(type);
 			try {
-				setData(type, Array.from(this.sources[type].values()));
+				const source = this.sources[type];
+				const full = retry || restyle || source.size === diff.add.length;
+				publish(type, source.values(), full ? undefined : diff);
 			} catch (error) {
-				dirty.add(type);
+				this.changesFor(type);
 				throw error;
 			}
 		});

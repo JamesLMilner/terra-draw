@@ -5,7 +5,7 @@ import {
 	type TerraDrawChanges,
 	type TerraDrawStylingFunction,
 	type GeoJSONStoreFeatures,
-} from "terra-draw";
+} from "../terra-draw";
 import { TerraDrawFrameAdapter } from "./frame.adapter";
 
 class FrameAdapter extends TerraDrawFrameAdapter {

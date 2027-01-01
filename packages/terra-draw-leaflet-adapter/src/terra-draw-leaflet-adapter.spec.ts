@@ -3,6 +3,8 @@
  */
 import { TerraDrawLeafletAdapter } from "./terra-draw-leaflet-adapter";
 import {
+	TerraDraw,
+	TerraDrawPointMode,
 	TerraDrawAdapterStyling,
 	TerraDrawExtend,
 	GeoJSONStoreFeatures,
@@ -37,6 +39,7 @@ const callbacks = () =>
 	}) as TerraDrawExtend.TerraDrawCallbacks;
 
 const createLeafletMap = () => {
+	const panes = new Map<string, HTMLElement>();
 	return {
 		getContainer: jest.fn(
 			() =>
@@ -57,12 +60,25 @@ const createLeafletMap = () => {
 		dragging: { enable: jest.fn(), disable: jest.fn(), enabled: jest.fn() },
 		on: jest.fn(),
 		off: jest.fn(),
-		createPane: jest.fn(),
-		getPane: jest.fn(),
+		createPane: jest.fn((id: string) => {
+			const pane = document.createElement("div");
+			panes.set(id, pane);
+			return pane;
+		}),
+		getPane: jest.fn((id: string) => panes.get(id)),
+		hasLayer: jest.fn(() => true),
 		removeLayer: jest.fn(),
 		addLayer: jest.fn(),
 	} as Partial<L.Map>;
 };
+
+beforeEach(() => {
+	jest.useFakeTimers();
+});
+afterEach(() => {
+	jest.restoreAllMocks();
+	jest.useRealTimers();
+});
 
 describe("TerraDrawLeafletAdapter", () => {
 	describe("constructor", () => {
@@ -304,6 +320,7 @@ describe("TerraDrawLeafletAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 		});
 
 		it("handles unchanged, created, deletedIds and updated", () => {
@@ -366,6 +383,7 @@ describe("TerraDrawLeafletAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(lib.geoJSON).toHaveBeenCalledTimes(2);
 			expect(map.addLayer).toHaveBeenCalledTimes(2); // 1 for created 1 for updated
@@ -393,12 +411,11 @@ describe("TerraDrawLeafletAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 			expect(map.removeLayer).toHaveBeenCalledTimes(2); // 1 for update 1 for delete
 		});
 
 		it("handles pointToLayer", () => {
-			const mockCreateElement = jest.spyOn(document, "createElement");
-
 			const map = createLeafletMap() as L.Map;
 
 			const marker = {};
@@ -455,12 +472,13 @@ describe("TerraDrawLeafletAdapter", () => {
 					polygon: () => styling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			expect(lib.geoJSON).toHaveBeenCalledTimes(1);
 			const pointToLayer = lib.geoJSON.mock.calls[0][1].pointToLayer;
 			expect(pointToLayer).toBeDefined();
 			const result = pointToLayer(point);
-			expect(mockCreateElement).toHaveBeenCalledTimes(1);
+			expect(map.createPane).toHaveBeenCalledTimes(1);
 			expect(result).toEqual(marker);
 		});
 
@@ -518,6 +536,7 @@ describe("TerraDrawLeafletAdapter", () => {
 					polygon: () => styling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			const pointToLayer = lib.geoJSON.mock.calls[0][1].pointToLayer;
 
@@ -579,14 +598,13 @@ describe("TerraDrawLeafletAdapter", () => {
 					polygon: () => styling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 			const pointToLayer = lib.geoJSON.mock.calls[0][1].pointToLayer;
 
 			expect(() => pointToLayer(point)).toThrow();
 		});
 
 		it("handles style", () => {
-			const mockCreateElement = jest.spyOn(document, "createElement");
-
 			const map = createLeafletMap() as L.Map;
 
 			const marker = {};
@@ -667,11 +685,12 @@ describe("TerraDrawLeafletAdapter", () => {
 					polygon: () => styling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			const styleLineString = lib.geoJSON.mock.calls[0][1].style;
 			expect(styleLineString).toBeDefined();
 			const styleLineStringResult = styleLineString(linestring);
-			expect(mockCreateElement).toHaveBeenCalledTimes(1);
+			expect(map.createPane).toHaveBeenCalledTimes(1);
 			expect(styleLineStringResult).toEqual({
 				color: "#ffffff",
 				interactive: false,
@@ -683,7 +702,7 @@ describe("TerraDrawLeafletAdapter", () => {
 			const stylePolygon = lib.geoJSON.mock.calls[0][1].style;
 			expect(stylePolygon).toBeDefined();
 			const stylePolygonResult = stylePolygon(polygon);
-			expect(mockCreateElement).toHaveBeenCalledTimes(1);
+			expect(map.createPane).toHaveBeenCalledTimes(1);
 			expect(stylePolygonResult).toEqual({
 				color: "#ffffff",
 				fillColor: "#ffffff",
@@ -755,6 +774,7 @@ describe("TerraDrawLeafletAdapter", () => {
 					linestring: () => styling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			const styleLineString = lib.geoJSON.mock.calls[0][1].style;
 
@@ -821,6 +841,7 @@ describe("TerraDrawLeafletAdapter", () => {
 					linestring: () => styling,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			const styleLineString = lib.geoJSON.mock.calls[0][1].style;
 
@@ -869,6 +890,7 @@ describe("TerraDrawLeafletAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			adapter.clear();
 
@@ -957,10 +979,511 @@ describe("TerraDrawLeafletAdapter", () => {
 					test: () => ({}) as any,
 				},
 			);
+			jest.advanceTimersToNextFrame();
 
 			adapter.clear();
 
 			expect(map.removeLayer).toHaveBeenCalledTimes(1);
 		});
 	});
+});
+
+describe("Terra Draw frame rendering", () => {
+	const point = (id: number, x = 1): GeoJSONStoreFeatures => ({
+		id,
+		type: "Feature",
+		properties: { mode: "point" },
+		geometry: { type: "Point", coordinates: [x, 2] },
+	});
+
+	function directRenderer(map: L.Map) {
+		const adapter = new TerraDrawLeafletAdapter({ map, lib: L });
+		const render = (
+			updated: GeoJSONStoreFeatures[],
+			deletedIds: TerraDrawExtend.FeatureId[] = [],
+			styles: Partial<TerraDrawAdapterStyling> = {},
+		) => {
+			adapter.render(
+				{ created: [], updated, deletedIds, unchanged: [] },
+				{
+					point: () =>
+						({
+							zIndex: 1,
+							pointWidth: 4,
+							...styles,
+						}) as TerraDrawAdapterStyling,
+				},
+			);
+			jest.advanceTimersToNextFrame();
+		};
+		return { adapter, render };
+	}
+
+	function setupLeafletDraw() {
+		jest.replaceProperty(L.Browser, "svg", true);
+		const container = document.createElement("div");
+		const map = L.map(container, {
+			attributionControl: false,
+			zoomControl: false,
+		}).setView([0, 0], 5);
+		const draw = new TerraDraw({
+			adapter: new TerraDrawLeafletAdapter({ map, lib: L }),
+			modes: [new TerraDrawPointMode()],
+			idStrategy: { isValidId: Number.isInteger, getId: () => 100 },
+		});
+		draw.start();
+		return { draw, map, container };
+	}
+
+	it.each([
+		["clear", L.GeoJSON],
+		["stop", L.GeoJSON],
+		["stop", L.SVG],
+	] as const)(
+		"abandons the rest of a frame when a layeradd listener calls %s on %p",
+		(action, LayerType) => {
+			const { draw, map, container } = setupLeafletDraw();
+			try {
+				map.on("layeradd", function interrupt({ layer }) {
+					if (layer instanceof LayerType) {
+						map.off("layeradd", interrupt);
+						draw[action]();
+					}
+				});
+				draw.addFeatures([point(1), point(2), point(3)]);
+				jest.advanceTimersToNextFrame();
+				expect(draw.getSnapshot()).toEqual([]);
+				expect(container.querySelectorAll("path")).toHaveLength(0);
+				if (action === "stop") draw.start();
+				draw.addFeatures([point(1)]);
+				jest.advanceTimersToNextFrame();
+				expect(container.querySelectorAll("path")).toHaveLength(1);
+			} finally {
+				draw.stop();
+				map.remove();
+			}
+		},
+	);
+
+	it("discards pending creations when a layerremove listener clears the map", () => {
+		const { draw, map, container } = setupLeafletDraw();
+		try {
+			draw.addFeatures([point(1)]);
+			jest.advanceTimersToNextFrame();
+			map.once("layerremove", () => draw.clear());
+			draw.removeFeatures([1]);
+			draw.addFeatures([point(2)]);
+			jest.advanceTimersToNextFrame();
+			expect(draw.getSnapshot()).toEqual([]);
+			expect(container.querySelectorAll("path")).toHaveLength(0);
+		} finally {
+			draw.stop();
+			map.remove();
+		}
+	});
+
+	it("stops rendering when a style callback clears the adapter", () => {
+		const map = createLeafletMap() as L.Map;
+		const adapter = new TerraDrawLeafletAdapter({ map, lib: L });
+		adapter.render(
+			{ created: [point(1)], deletedIds: [], updated: [], unchanged: [] },
+			{
+				point: () => {
+					adapter.clear();
+					return { zIndex: 1, pointWidth: 4 } as TerraDrawAdapterStyling;
+				},
+			},
+		);
+		jest.advanceTimersToNextFrame();
+		expect(map.addLayer).not.toHaveBeenCalled();
+	});
+
+	it.each([L.GeoJSON, L.CircleMarker])(
+		"restores an externally removed %p on the next edit",
+		(LayerType) => {
+			const { draw, map, container } = setupLeafletDraw();
+			try {
+				draw.addFeatures([point(1)]);
+				jest.advanceTimersToNextFrame();
+				map.eachLayer((layer) => {
+					if (layer instanceof LayerType) map.removeLayer(layer);
+				});
+				expect(container.querySelectorAll("path")).toHaveLength(0);
+				draw.updateFeatureGeometry(1, point(1, 4).geometry);
+				jest.advanceTimersToNextFrame();
+				expect(container.querySelectorAll("path")).toHaveLength(1);
+				expect(draw.getSnapshot()[0].geometry).toEqual(point(1, 4).geometry);
+			} finally {
+				draw.stop();
+				map.remove();
+			}
+		},
+	);
+
+	it("keeps the same Leaflet pane and SVG renderer across clears", () => {
+		// jsdom supports SVG elements but lacks Leaflet's createSVGRect detection.
+		jest.replaceProperty(L.Browser, "svg", true);
+		const container = document.createElement("div");
+		const map = L.map(container, {
+			attributionControl: false,
+			zoomControl: false,
+		}).setView([0, 0], 5);
+		try {
+			const { adapter, render } = directRenderer(map);
+			adapter.register(callbacks());
+			render([point(1)]);
+			const pane = map.getPane("1")!;
+			expect(pane.style.zIndex).toBe("601");
+			const svg = pane.querySelector("svg");
+			expect(svg).not.toBeNull();
+			for (let i = 0; i < 2; i++) {
+				adapter.clear();
+				expect(pane.querySelector("path")).toBeNull();
+				render([point(1)]);
+				expect(map.getPane("1")).toBe(pane);
+				expect(container.querySelectorAll(".leaflet-1-pane")).toHaveLength(1);
+				expect(svg!.querySelectorAll("path")).toHaveLength(1);
+			}
+			adapter.unregister();
+		} finally {
+			map.remove();
+		}
+	});
+
+	it("removes rendered layers even without registration", () => {
+		const map = createLeafletMap() as L.Map;
+		const { adapter, render } = directRenderer(map);
+		render([point(1)]);
+		adapter.clear();
+		adapter.clear();
+		expect(map.removeLayer).toHaveBeenCalledTimes(1);
+		expect(map.removeLayer).toHaveBeenCalledWith(
+			(map.addLayer as jest.Mock).mock.calls[0][0],
+		);
+	});
+
+	it("keeps numeric, string and prototype-named IDs independent", () => {
+		const map = createLeafletMap() as L.Map;
+		const { adapter, render } = directRenderer(map);
+		const ids = [1, "1", "constructor", "__proto__"];
+		render(ids.map((id) => ({ ...point(1), id })));
+		expect(map.removeLayer).not.toHaveBeenCalled();
+		for (const index of [1, 0, 3, 2]) {
+			render([], [ids[index]]);
+			expect(map.removeLayer).toHaveBeenLastCalledWith(
+				(map.addLayer as jest.Mock).mock.calls[index][0],
+			);
+		}
+		adapter.clear();
+		expect(map.removeLayer).toHaveBeenCalledTimes(ids.length);
+	});
+
+	it("replaces incompatible layers when the same feature object changes geometry", () => {
+		const map = createLeafletMap() as L.Map;
+		const { render } = directRenderer(map);
+		const feature = point(1);
+		render([feature]);
+		const ring = [
+			[0, 0],
+			[1, 0],
+			[0, 1],
+			[0, 0],
+		];
+		feature.geometry = { type: "LineString", coordinates: ring };
+		render([feature]);
+		feature.geometry = { type: "Polygon", coordinates: [ring] };
+		render([feature]);
+		feature.geometry = { type: "LineString", coordinates: ring };
+		render([feature]);
+		const layers = (map.addLayer as jest.Mock).mock.calls.map(
+			([group]) => group.getLayers()[0],
+		);
+		expect(layers.map((layer) => layer.constructor)).toEqual([
+			L.CircleMarker,
+			L.Polyline,
+			L.Polygon,
+			L.Polyline,
+		]);
+		expect(map.removeLayer).toHaveBeenCalledTimes(3);
+	});
+
+	it("treats the whole marker URL as an image source", () => {
+		const map = createLeafletMap() as L.Map;
+		const { render } = directRenderer(map);
+		const markerUrl = 'pin" data-extra="blue.png';
+		render([point(1)], [], { markerUrl, markerWidth: 16, markerHeight: 24 });
+		const group = (map.addLayer as jest.Mock).mock.calls[0][0] as L.GeoJSON;
+		const marker = group.getLayers()[0] as L.Marker;
+		const image = marker.getIcon().createIcon().querySelector("img")!;
+		expect(image.getAttribute("src")).toBe(markerUrl);
+		expect(image.hasAttribute("data-extra")).toBe(false);
+		expect(image.style.width).toBe("16px");
+		expect(image.style.height).toBe("24px");
+	});
+
+	it("moves an existing circle and evaluates its dynamic style once per frame", () => {
+		const map = createLeafletMap() as L.Map;
+		const adapter = new TerraDrawLeafletAdapter({ map, lib: L });
+		const style = jest.fn(
+			(feature: GeoJSONStoreFeatures) =>
+				({
+					zIndex: 1,
+					pointWidth: feature.properties.large ? 8 : 4,
+					...(feature.properties.icon && {
+						markerUrl: "pin.png",
+						markerWidth: 10,
+						markerHeight: 20,
+					}),
+				}) as TerraDrawAdapterStyling,
+		);
+		const render = (feature: GeoJSONStoreFeatures) => {
+			adapter.render(
+				{ created: [], updated: [feature], deletedIds: [], unchanged: [] },
+				{ point: style },
+			);
+			jest.advanceTimersToNextFrame();
+		};
+		const child = (index: number) =>
+			(
+				(map.addLayer as jest.Mock).mock.calls[index][0] as L.GeoJSON
+			).getLayers()[0];
+		render(point(1));
+		const circle = child(0) as L.CircleMarker;
+		const front = jest.spyOn(circle, "bringToFront");
+		render(point(1, 7));
+		expect(circle.getLatLng()).toEqual(L.latLng(2, 7));
+		expect(circle.feature).toEqual(point(1, 7));
+		expect(front).toHaveBeenCalledTimes(1);
+		expect(map.addLayer).toHaveBeenCalledTimes(1);
+		expect(map.removeLayer).not.toHaveBeenCalled();
+
+		const changed = point(1, 8);
+		changed.properties.large = true;
+		render(changed);
+		expect((child(1) as L.CircleMarker).getRadius()).toBe(8);
+		const icon = point(1, 9);
+		icon.properties.icon = true;
+		render(icon);
+		expect(child(2)).toBeInstanceOf(L.Marker);
+		render(point(1));
+		expect(child(3)).toBeInstanceOf(L.CircleMarker);
+		expect(style).toHaveBeenCalledTimes(5);
+	});
+
+	it.each(["LineString", "Polygon"] as const)(
+		"updates %s paths in place until the pane changes",
+		(type) => {
+			const map = createLeafletMap() as L.Map;
+			const adapter = new TerraDrawLeafletAdapter({ map, lib: L });
+			const feature = (
+				x: number,
+				geometryType: "Polygon" | "LineString" = type,
+			): GeoJSONStoreFeatures => ({
+				id: 1,
+				type: "Feature",
+				properties: { mode: "test", x },
+				geometry:
+					geometryType === "LineString"
+						? {
+								type: geometryType,
+								coordinates: [
+									[0, 0],
+									[x, 1],
+								],
+							}
+						: {
+								type: geometryType,
+								coordinates: [
+									[
+										[0, 0],
+										[x, 0],
+										[0, 10],
+										[0, 0],
+									],
+									[
+										[1, 1],
+										[1, 2],
+										[2, 1],
+										[1, 1],
+									],
+								],
+							},
+			});
+			const render = (
+				created: GeoJSONStoreFeatures[],
+				updated: GeoJSONStoreFeatures[],
+				zIndex = 1,
+				color = "#112233",
+			) => {
+				adapter.render(
+					{ created, updated, deletedIds: [], unchanged: [] },
+					{
+						test: () =>
+							({
+								zIndex,
+								lineStringColor: color,
+								polygonOutlineColor: color,
+							}) as TerraDrawAdapterStyling,
+					},
+				);
+				jest.advanceTimersToNextFrame();
+			};
+			render([feature(6)], []);
+			const layer = (map.addLayer as jest.Mock).mock.calls[0][0] as L.GeoJSON;
+			const path = layer.getLayers()[0] as L.Polyline;
+			const front = jest.spyOn(path, "bringToFront");
+			const setLatLngs = jest.spyOn(path, "setLatLngs");
+			const setStyle = jest.spyOn(path, "setStyle");
+			render([], [feature(8)]);
+			expect(path.toGeoJSON()).toEqual(feature(8));
+			expect(setStyle).not.toHaveBeenCalled();
+			expect(front).toHaveBeenCalledTimes(1);
+			render([], [], 1, "#abcdef");
+			expect(path.options.color).toBe("#abcdef");
+			expect(setStyle).toHaveBeenCalledTimes(1);
+			expect(setLatLngs).toHaveBeenCalledTimes(1);
+			expect(map.addLayer).toHaveBeenCalledTimes(1);
+			expect(map.removeLayer).not.toHaveBeenCalled();
+			render([], [], 2);
+			expect(map.removeLayer).toHaveBeenCalledWith(layer);
+			const replacement = (map.addLayer as jest.Mock).mock
+				.calls[1][0] as L.GeoJSON;
+			expect(replacement.getLayers()[0].options.pane).toBe("2");
+			render(
+				[],
+				[feature(8, type === "Polygon" ? "LineString" : "Polygon")],
+				2,
+			);
+			expect(map.removeLayer).toHaveBeenCalledWith(replacement);
+		},
+	);
+
+	function setup() {
+		const layers = new Set<GeoJSONStoreFeatures>();
+		const map = createLeafletMap() as L.Map;
+		const circleMarker = jest.fn();
+		const geoJSON = jest.fn(
+			(feature: GeoJSONStoreFeatures, options: L.GeoJSONOptions) => {
+				options.pointToLayer!(
+					feature as GeoJSONStoreFeatures<GeoJSON.Point>,
+					{} as L.LatLng,
+				);
+				return feature;
+			},
+		);
+		(map.addLayer as jest.Mock).mockImplementation((layer) =>
+			layers.add(layer),
+		);
+		(map.removeLayer as jest.Mock).mockImplementation((layer) =>
+			layers.delete(layer),
+		);
+		const adapter = new TerraDrawLeafletAdapter({
+			map,
+			lib: { geoJSON, circleMarker } as unknown as typeof L,
+		});
+		const draw = new TerraDraw({
+			adapter,
+			modes: [new TerraDrawPointMode()],
+			tracked: false,
+			idStrategy: { isValidId: Number.isInteger, getId: () => 100 },
+		});
+		draw.start();
+		const checkLayers = () => {
+			const snapshot = draw.getSnapshot();
+			expect([...layers]).toHaveLength(snapshot.length);
+			expect([...layers]).toEqual(expect.arrayContaining(snapshot));
+		};
+		return { draw, map, geoJSON, checkLayers, circleMarker };
+	}
+
+	it("copies and renders only the final versions of distinct changed features", () => {
+		const { draw, geoJSON, checkLayers } = setup();
+		draw.addFeatures([point(1), point(2), point(3)]);
+		jest.advanceTimersToNextFrame();
+		geoJSON.mockClear();
+		const copyAll = jest.spyOn(
+			TerraDrawExtend.GeoJSONStore.prototype,
+			"copyAll",
+		);
+		const request = jest.spyOn(window, "requestAnimationFrame");
+		for (let i = 0; i < 20; i++) {
+			draw.updateFeatureGeometry(1, point(1, i).geometry);
+		}
+		draw.updateFeatureProperties(2, { name: "changed" });
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(geoJSON).not.toHaveBeenCalled();
+		jest.advanceTimersToNextFrame();
+		expect(copyAll).not.toHaveBeenCalled();
+		expect(geoJSON).toHaveBeenCalledTimes(2);
+		checkLayers();
+	});
+
+	it("skips transient creations and handles deletion, recreation and updates in one frame", () => {
+		const { draw, geoJSON, map, checkLayers } = setup();
+		draw.addFeatures([point(1), point(2)]);
+		jest.advanceTimersToNextFrame();
+		geoJSON.mockClear();
+		draw.addFeatures([point(3)]);
+		draw.updateFeatureGeometry(3, point(3, 9).geometry);
+		draw.removeFeatures([1, 2, 3]);
+		draw.addFeatures([point(1, 4)]);
+		draw.updateFeatureGeometry(1, point(1, 5).geometry);
+		jest.advanceTimersToNextFrame();
+		expect(geoJSON).toHaveBeenCalledTimes(1);
+		expect(map.removeLayer).toHaveBeenCalledTimes(2);
+		checkLayers();
+	});
+
+	it("queues changes made by the mapping library for the next frame", () => {
+		const { draw, geoJSON, checkLayers } = setup();
+		geoJSON.mockImplementationOnce((feature) => {
+			draw.updateFeatureGeometry(1, point(1, 4).geometry);
+			draw.addFeatures([point(2)]);
+			return feature;
+		});
+		draw.addFeatures([point(1)]);
+		jest.advanceTimersToNextFrame();
+		expect(geoJSON).toHaveBeenCalledTimes(1);
+		expect(geoJSON.mock.calls[0][0]).toEqual(point(1));
+		jest.advanceTimersToNextFrame();
+		expect(geoJSON).toHaveBeenCalledTimes(3);
+		checkLayers();
+	});
+
+	it("retains styling invalidations across geometry edits", () => {
+		const { draw, geoJSON, checkLayers, circleMarker } = setup();
+		draw.addFeatures([point(1), point(2)]);
+		jest.advanceTimersToNextFrame();
+		geoJSON.mockClear();
+		circleMarker.mockClear();
+		draw.setModeStyles("point", { pointColor: "#ff0000" });
+		draw.updateFeatureGeometry(1, point(1, 10).geometry);
+		draw.setModeStyles("point", { pointColor: "#00ff00" });
+		jest.advanceTimersToNextFrame();
+		expect(circleMarker.mock.calls.map(([, style]) => style.fillColor)).toEqual(
+			["#00ff00", "#00ff00"],
+		);
+		expect(geoJSON).toHaveBeenCalledTimes(2);
+		checkLayers();
+	});
+
+	it.each(["clear", "stop"] as const)(
+		"cancels pending work on %s and allows fresh frames",
+		(action) => {
+			const { draw, geoJSON, checkLayers } = setup();
+			const cancel = jest.spyOn(window, "cancelAnimationFrame");
+			draw.addFeatures([point(1)]);
+			draw[action]();
+			expect(cancel).toHaveBeenCalledTimes(1);
+			jest.advanceTimersToNextFrame();
+			expect(geoJSON).not.toHaveBeenCalled();
+			if (action === "stop") {
+				draw.start();
+			}
+			draw.addFeatures([point(2)]);
+			jest.advanceTimersToNextFrame();
+			expect(geoJSON).toHaveBeenCalledTimes(1);
+			checkLayers();
+		},
+	);
 });

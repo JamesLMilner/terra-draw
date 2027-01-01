@@ -7,7 +7,6 @@ import {
 	TerraDrawStylingFunction,
 	TerraDrawExtend,
 } from "terra-draw";
-import { TerraDrawFrameAdapter } from "../../terra-draw-adapter-common/src/frame.adapter";
 
 import { GeoJsonObject, Position } from "geojson";
 
@@ -23,7 +22,9 @@ const markerAnchorCoordinates: Record<string, [number, number]> = {
 	"bottom-right": [1, 1],
 };
 
-export class TerraDrawGoogleMapsAdapter extends TerraDrawFrameAdapter {
+export class TerraDrawGoogleMapsAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
+{
 	protected restylesLayer = true;
 
 	constructor(

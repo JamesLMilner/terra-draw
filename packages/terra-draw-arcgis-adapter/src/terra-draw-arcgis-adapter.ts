@@ -40,7 +40,7 @@ type InjectableArcGISMapsSDK = {
 };
 
 export class TerraDrawArcGISMapsSDKAdapter
-	extends TerraDrawExtend.TerraDrawBaseAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
 {
 	private readonly _lib: InjectableArcGISMapsSDK;
 	private readonly _mapView: MapView;
@@ -48,6 +48,10 @@ export class TerraDrawArcGISMapsSDKAdapter
 	private readonly _featureIdAttributeName = "__tdId";
 	private readonly _featureLayerName = "__terraDrawFeatures";
 	private readonly _featureLayer: GraphicsLayer;
+	private readonly _graphicsById = new Map<
+		TerraDrawExtend.FeatureId,
+		Graphic
+	>();
 
 	private _dragEnabled = true;
 	private _zoomEnabled = true;
@@ -183,19 +187,22 @@ export class TerraDrawArcGISMapsSDKAdapter
 	 * @param changes An object containing arrays of created, updated, and unchanged features to render.
 	 * @param styling An object mapping draw modes to feature styling functions
 	 */
-	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
-		changes.created.forEach((createdFeature) => {
-			this.addFeature(createdFeature, styling);
-		});
-
-		changes.updated.forEach((updatedFeature) => {
-			this.removeFeatureById(updatedFeature.id);
-			this.addFeature(updatedFeature, styling);
-		});
-
-		changes.deletedIds.forEach((deletedId) => {
-			this.removeFeatureById(deletedId);
-		});
+	protected renderFrame(
+		changes: TerraDrawChanges,
+		styling: TerraDrawStylingFunction,
+	) {
+		for (const id of changes.deletedIds) {
+			this.removeFeatureById(id);
+		}
+		for (const feature of changes.created) {
+			this.addFeature(feature, styling);
+		}
+		for (const group of [changes.updated, changes.unchanged]) {
+			for (const feature of group) {
+				this.removeFeatureById(feature.id as TerraDrawExtend.FeatureId);
+				this.addFeature(feature, styling);
+			}
+		}
 	}
 
 	/**
@@ -203,13 +210,18 @@ export class TerraDrawArcGISMapsSDKAdapter
 	 * @returns void
 	 * */
 	public clear() {
+		super.clear();
+		this._graphicsById.clear();
 		this._featureLayer.graphics.removeAll();
 	}
 
-	private removeFeatureById(id: string | number | undefined) {
-		const feature = this._featureLayer.graphics.find(
-			(g) => g.attributes[this._featureIdAttributeName] === id,
-		);
+	private removeFeatureById(id: TerraDrawExtend.FeatureId) {
+		const feature =
+			this._graphicsById.get(id) ??
+			this._featureLayer.graphics.find(
+				(g) => g.attributes[this._featureIdAttributeName] === id,
+			);
+		this._graphicsById.delete(id);
 		this._featureLayer.remove(feature);
 	}
 
@@ -382,6 +394,8 @@ export class TerraDrawArcGISMapsSDKAdapter
 			symbol,
 			attributes: { [this._featureIdAttributeName]: feature.id },
 		});
+
+		this._graphicsById.set(feature.id as TerraDrawExtend.FeatureId, graphic);
 
 		// ensure we add points at the topmost position by adding other geometries at index 0
 		if (type === "Point" && style.zIndex >= 30) {

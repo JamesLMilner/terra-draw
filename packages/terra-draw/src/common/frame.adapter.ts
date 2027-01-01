@@ -1,15 +1,11 @@
-import {
-	TerraDrawExtend,
-	type GeoJSONStoreFeatures,
-	type TerraDrawChanges,
-	type TerraDrawStylingFunction,
-} from "terra-draw";
-
-type FeatureId = TerraDrawExtend.FeatureId;
-type RenderStore = Pick<
-	TerraDrawExtend.GeoJSONStore<undefined>,
-	"has" | "copy"
->;
+import { TerraDrawBaseAdapter } from "./base.adapter";
+import type { TerraDrawChanges, TerraDrawStylingFunction } from "../common";
+import type {
+	FeatureId,
+	GeoJSONStore,
+	GeoJSONStoreFeatures,
+} from "../store/store";
+type RenderStore = Pick<GeoJSONStore<undefined>, "has" | "copy">;
 
 // Store notifications only invalidate IDs. Direct render callers supply snapshots.
 class PendingFrame {
@@ -28,9 +24,7 @@ class PendingFrame {
 	frameId?: number;
 }
 
-export abstract class TerraDrawFrameAdapter
-	extends TerraDrawExtend.TerraDrawBaseAdapter
-{
+export abstract class TerraDrawFrameAdapter extends TerraDrawBaseAdapter {
 	// Adapters backed by whole GeoJSON sources can start with a partial update
 	// whose unchanged features have not yet been cached.
 	protected usesFullSources = false;

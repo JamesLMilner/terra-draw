@@ -192,15 +192,15 @@ export class TerraDrawArcGISMapsSDKAdapter
 		styling: TerraDrawStylingFunction,
 	) {
 		for (const id of changes.deletedIds) {
-			this.removeFeatureById(id);
+			const graphic = this._graphicsById.get(id);
+			if (graphic) {
+				this._featureLayer.remove(graphic);
+				this._graphicsById.delete(id);
+			}
 		}
-		for (const feature of changes.created) {
-			this.addFeature(feature, styling);
-		}
-		for (const group of [changes.updated, changes.unchanged]) {
+		for (const group of [changes.created, changes.updated, changes.unchanged]) {
 			for (const feature of group) {
-				this.removeFeatureById(feature.id as TerraDrawExtend.FeatureId);
-				this.addFeature(feature, styling);
+				this.renderFeature(feature, styling);
 			}
 		}
 	}
@@ -213,16 +213,6 @@ export class TerraDrawArcGISMapsSDKAdapter
 		super.clear();
 		this._graphicsById.clear();
 		this._featureLayer.graphics.removeAll();
-	}
-
-	private removeFeatureById(id: TerraDrawExtend.FeatureId) {
-		const feature =
-			this._graphicsById.get(id) ??
-			this._featureLayer.graphics.find(
-				(g) => g.attributes[this._featureIdAttributeName] === id,
-			);
-		this._graphicsById.delete(id);
-		this._featureLayer.remove(feature);
 	}
 
 	private pxToArcGisPoints(value: number): number {
@@ -255,15 +245,15 @@ export class TerraDrawArcGISMapsSDKAdapter
 		return Math.round(normalized * 255);
 	}
 
-	private addFeature(
+	private renderFeature(
 		feature: GeoJSONStoreFeatures,
 		styling: TerraDrawStylingFunction,
 	) {
 		const { coordinates, type } = feature.geometry;
 		const style = styling[feature.properties.mode as string](feature);
 
-		let symbol: ArcGISSymbol | undefined = undefined;
-		let geometry: Geometry | undefined = undefined;
+		let symbol: ArcGISSymbol;
+		let geometry: Geometry;
 
 		switch (type) {
 			case "Point":
@@ -389,20 +379,24 @@ export class TerraDrawArcGISMapsSDKAdapter
 				break;
 		}
 
+		const id = feature.id as TerraDrawExtend.FeatureId;
+		const graphics = this._featureLayer.graphics;
+		const onTop = type === "Point" && style.zIndex >= 30;
+		const existing = this._graphicsById.get(id);
+		if (existing) {
+			existing.geometry = geometry;
+			existing.symbol = symbol;
+			graphics.reorder(existing, onTop ? graphics.length - 1 : 0);
+			return;
+		}
+
 		const graphic = new this._lib.Graphic({
 			geometry,
 			symbol,
-			attributes: { [this._featureIdAttributeName]: feature.id },
+			attributes: { [this._featureIdAttributeName]: id },
 		});
-
-		this._graphicsById.set(feature.id as TerraDrawExtend.FeatureId, graphic);
-
-		// ensure we add points at the topmost position by adding other geometries at index 0
-		if (type === "Point" && style.zIndex >= 30) {
-			this._featureLayer.graphics.add(graphic);
-		} else {
-			this._featureLayer.graphics.add(graphic, 0);
-		}
+		this._graphicsById.set(id, graphic);
+		graphics.add(graphic, onTop ? graphics.length : 0);
 	}
 
 	private getColorFromHex(hexColor: string, opacity?: number): Color {

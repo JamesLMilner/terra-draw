@@ -9,6 +9,7 @@
 	"include": [
 		"src",
 		"../terra-draw-adapter-common/src/frame.adapter.ts",
+		"../terra-draw-adapter-common/src/gl-marker-images.ts",
 		"../terra-draw-adapter-common/src/geojson-source-cache.ts"
 	],
 	"references": [

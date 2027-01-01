@@ -6,7 +6,11 @@
 		"rootDir": "..",
 		"declarationDir": "dist"
 	},
-	"include": ["src", "../terra-draw-adapter-common/src/frame.adapter.ts"],
+	"include": [
+		"src",
+		"../terra-draw-leaflet-adapter.ts",
+		"../terra-draw-adapter-common/src/frame.adapter.ts"
+	],
 	"references": [
 		{
 			"path": "../terra-draw"

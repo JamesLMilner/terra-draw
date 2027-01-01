@@ -43,7 +43,7 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 				enable: jest.fn(),
 				disable: jest.fn(),
 				isActive: jest.fn(),
-				isEnabled: jest.fn(),
+				isEnabled: jest.fn(() => true),
 			} as unknown as maplibregl.DoubleClickZoomHandler,
 			dragPan: {
 				enable: jest.fn(),
@@ -59,6 +59,7 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 			} as unknown as maplibregl.DragRotateHandler,
 			addSource: jest.fn(),
 			addLayer: jest.fn(),
+			getLayer: jest.fn(() => ({})) as unknown as maplibregl.Map["getLayer"],
 			moveLayer: jest.fn(),
 			removeLayer: jest.fn(),
 			removeSource: jest.fn(),
@@ -636,13 +637,10 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 			expect(map.removeLayer).toHaveBeenCalledTimes(5);
 			expect(map.removeSource).toHaveBeenCalledTimes(3);
 
-			// Clear updates the sources to empty
-			expect(map.getSource).toHaveBeenCalledTimes(6);
-
+			// Clear empties the sources and unregister checks they still exist.
+			expect(map.getSource).toHaveBeenCalledTimes(9);
 			rAFCallback();
-
-			// No further updates should be made after unregistering
-			expect(map.getSource).toHaveBeenCalledTimes(6);
+			expect(map.getSource).toHaveBeenCalledTimes(9);
 		});
 	});
 
@@ -672,6 +670,127 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 	});
 
 	describe("register and unregister", () => {
+		it("can stop after a style replacement removes the draw layers and sources", () => {
+			const map = createMapLibreGLMap();
+			const adapter = new TerraDrawMapLibreGLAdapter({
+				map: map as maplibregl.Map,
+			});
+			adapter.register(MockCallbacks());
+			(map.getLayer as jest.Mock).mockReturnValue(undefined);
+			(map.getSource as jest.Mock).mockReturnValue(undefined);
+			adapter.unregister();
+			expect(map.removeLayer).not.toHaveBeenCalled();
+			expect(map.removeSource).not.toHaveBeenCalled();
+		});
+
+		it("keeps all five layers in draw order below the requested layer", () => {
+			const map = createMapLibreGLMap();
+			const adapter = new TerraDrawMapLibreGLAdapter({
+				map: map as maplibregl.Map,
+				prefixId: "draw",
+				renderBelowLayerId: "labels",
+			});
+			adapter.register(MockCallbacks());
+			expect((map.moveLayer as jest.Mock).mock.calls).toEqual([
+				["draw-point-marker", "labels"],
+				["draw-point", "draw-point-marker"],
+				["draw-linestring", "draw-point"],
+				["draw-polygon-outline", "draw-linestring"],
+				["draw-polygon", "draw-polygon-outline"],
+			]);
+			adapter.unregister();
+			adapter.unregister();
+			expect(map.removeLayer).toHaveBeenCalledTimes(5);
+		});
+
+		it("preserves disabled double-click zoom across mode switches", () => {
+			const map = createMapLibreGLMap();
+			(map.doubleClickZoom!.isEnabled as jest.Mock).mockReturnValue(false);
+			const adapter = new TerraDrawMapLibreGLAdapter({
+				map: map as maplibregl.Map,
+			});
+			adapter.setDoubleClickToZoom(false);
+			adapter.setDoubleClickToZoom(true);
+			expect(map.doubleClickZoom!.enable).not.toHaveBeenCalled();
+		});
+
+		it("keeps marker images per feature and ignores a late load after unregister", () => {
+			const request = jest
+				.spyOn(window, "requestAnimationFrame")
+				.mockReturnValue(0);
+			const images: HTMLImageElement[] = [];
+			jest.spyOn(window, "Image").mockImplementation(() => {
+				const image = document.createElement("img");
+				images.push(image);
+				return image;
+			});
+			const getImageData = jest.fn(() => ({}));
+			jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+				drawImage: jest.fn(),
+				getImageData,
+			} as unknown as CanvasRenderingContext2D);
+			const setData = jest.fn();
+			const map = Object.assign(createMapLibreGLMap(), {
+				hasImage: jest.fn((id: string) => id === "draw-marker-0"),
+				addImage: jest.fn(),
+				removeImage: jest.fn(),
+				setLayoutProperty: jest.fn(),
+				getSource: jest.fn(() => ({ setData })),
+			});
+			const adapter = new TerraDrawMapLibreGLAdapter({
+				map: map as unknown as maplibregl.Map,
+				prefixId: "draw",
+			});
+			adapter.register(MockCallbacks());
+			adapter.render(
+				{
+					created: [0, 1, 2, 3].map((id) => ({
+						type: "Feature",
+						id,
+						geometry: { type: "Point", coordinates: [id, 1] },
+						properties: { mode: "point" },
+					})),
+					updated: [],
+					deletedIds: [],
+					unchanged: [],
+				},
+				{
+					point: (feature) => ({
+						...TerraDrawExtend.getDefaultStyling(),
+						markerUrl: feature.id === 3 ? "b" : "a",
+						markerWidth: feature.id === 2 ? 30 : 20,
+						markerHeight: 10,
+					}),
+				},
+			);
+			request.mock.calls[0][0](0);
+			expect(images).toHaveLength(3);
+			const features = setData.mock.calls[0][0].features;
+			expect(
+				features.map((f: GeoJSONStoreFeatures) => f.properties.markerId),
+			).toEqual([
+				"draw-marker-1",
+				"draw-marker-1",
+				"draw-marker-2",
+				"draw-marker-3",
+			]);
+			images[1].dispatchEvent(new Event("load"));
+			images[0].dispatchEvent(new Event("load"));
+			expect(getImageData.mock.calls).toEqual([
+				[0, 0, 30, 10],
+				[0, 0, 20, 10],
+			]);
+			expect(map.setLayoutProperty).not.toHaveBeenCalled();
+			map.hasImage.mockImplementation((id) => id !== "draw-marker-3");
+			adapter.unregister();
+			images[2].dispatchEvent(new Event("load"));
+			expect(map.addImage).toHaveBeenCalledTimes(2);
+			expect(map.removeImage.mock.calls).toEqual([
+				["draw-marker-1"],
+				["draw-marker-2"],
+			]);
+		});
+
 		const emptyRender = {
 			created: [],
 			updated: [],
@@ -706,28 +825,31 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 			]);
 		});
 
-		it("does not add line-dasharray support when maplibre version is too low", () => {
-			const map = createMapLibreGLMap();
-			(map as unknown as { version: string }).version = "5.7.9";
+		it.each(["5.7.9", "unknown"])(
+			"omits line-dasharray for unsupported version %s",
+			(version) => {
+				const map = createMapLibreGLMap();
+				(map as unknown as { version: string }).version = version;
 
-			const adapter = new TerraDrawMapLibreGLAdapter({
-				map: map as maplibregl.Map,
-			});
+				const adapter = new TerraDrawMapLibreGLAdapter({
+					map: map as maplibregl.Map,
+				});
 
-			adapter.register(MockCallbacks());
+				adapter.register(MockCallbacks());
 
-			const lineLayerCall = (map.addLayer as jest.Mock).mock.calls.find(
-				([layer]) => (layer as { id?: string }).id === "td-linestring",
-			);
+				const lineLayerCall = (map.addLayer as jest.Mock).mock.calls.find(
+					([layer]) => (layer as { id?: string }).id === "td-linestring",
+				);
 
-			expect(lineLayerCall).toBeDefined();
+				expect(lineLayerCall).toBeDefined();
 
-			const lineLayer = lineLayerCall?.[0] as {
-				paint?: { "line-dasharray"?: unknown };
-			};
+				const lineLayer = lineLayerCall?.[0] as {
+					paint?: { "line-dasharray"?: unknown };
+				};
 
-			expect(lineLayer.paint?.["line-dasharray"]).toBeUndefined();
-		});
+				expect(lineLayer.paint?.["line-dasharray"]).toBeUndefined();
+			},
+		);
 
 		it("can register then unregister successfully", () => {
 			jest.spyOn(window, "requestAnimationFrame");
@@ -780,40 +902,6 @@ describe("TerraDrawMapLibreGLAdapter", () => {
 
 			// Re-register
 			adapter.register(MockCallbacks());
-		});
-
-		it("reorders layers if renderBeforeLayerId is set", () => {
-			const map = createMapLibreGLMap();
-			const adapter = new TerraDrawMapLibreGLAdapter({
-				map: map as maplibregl.Map,
-				renderBelowLayerId: "mock-layer",
-			});
-
-			expect(map.moveLayer).toHaveBeenCalledTimes(0);
-
-			adapter.register(MockCallbacks());
-
-			expect(map.moveLayer).toHaveBeenCalledTimes(4);
-			expect(map.moveLayer).toHaveBeenNthCalledWith(
-				1,
-				"td-point",
-				"mock-layer",
-			);
-			expect(map.moveLayer).toHaveBeenNthCalledWith(
-				2,
-				"td-linestring",
-				"td-point",
-			);
-			expect(map.moveLayer).toHaveBeenNthCalledWith(
-				3,
-				"td-polygon-outline",
-				"td-linestring",
-			);
-			expect(map.moveLayer).toHaveBeenNthCalledWith(
-				4,
-				"td-polygon",
-				"td-polygon-outline",
-			);
 		});
 	});
 });

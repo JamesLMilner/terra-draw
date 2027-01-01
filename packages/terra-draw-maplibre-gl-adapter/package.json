@@ -24,17 +24,13 @@
 		"format:quiet": "prettier --ignore-path .gitignore --write \"**/*.+(js|ts|json)\" --log-level=silent"
 	},
 	"type": "module",
-	"files": [
-		"dist",
-		"!dist/**/*.spec.d.ts"
-	],
 	"source": "src/terra-draw-maplibre-gl-adapter.ts",
 	"exports": {
-		"types": "./dist/terra-draw-maplibre-gl-adapter/src/terra-draw-maplibre-gl-adapter.d.ts",
+		"types": "./dist/terra-draw-maplibre-gl-adapter.d.ts",
 		"require": "./dist/terra-draw-maplibre-gl-adapter.cjs",
 		"default": "./dist/terra-draw-maplibre-gl-adapter.modern.js"
 	},
-	"types": "./dist/terra-draw-maplibre-gl-adapter/src/terra-draw-maplibre-gl-adapter.d.ts",
+	"types": "./dist/terra-draw-maplibre-gl-adapter.d.ts",
 	"main": "./dist/terra-draw-maplibre-gl-adapter.cjs",
 	"module": "./dist/terra-draw-maplibre-gl-adapter.module.js",
 	"unpkg": "./dist/terra-draw-maplibre-gl-adapter.umd.js",

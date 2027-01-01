@@ -8,11 +8,6 @@ import {
 	TerraDrawExtend,
 	GeoJSONStoreGeometries,
 } from "terra-draw";
-import { TerraDrawFrameAdapter } from "../../terra-draw-adapter-common/src/frame.adapter";
-import {
-	GeoJSONSourceCache,
-	type SourceChanges,
-} from "../../terra-draw-adapter-common/src/geojson-source-cache";
 import {
 	type CircleLayerSpecification,
 	type FillLayerSpecification,
@@ -23,7 +18,9 @@ import {
 } from "maplibre-gl";
 import { Feature, LineString, Point, Polygon } from "geojson";
 
-export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
+export class TerraDrawMapLibreGLAdapter<MapType>
+	extends TerraDrawExtend.TerraDrawFrameAdapter
+{
 	constructor(
 		config: {
 			map: MapType;
@@ -41,49 +38,18 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 		this._initialDragPan = this._map.dragPan.isEnabled();
 		this._renderBeforeLayerId = config.renderBelowLayerId;
 		this._prefixId = config.prefixId || "td";
-	}
-
-	private hashCode(str: string): number {
-		let hash = 0;
-		for (let i = 0; i < str.length; i++) {
-			hash = (hash << 5) - hash + str.charCodeAt(i);
-			hash |= 0; // Force to 32-bit integer
-		}
-		return Math.abs(hash);
-	}
-
-	// MapLibre/Mapbox GL do not support sizing icons on both the X and Y axis independently
-	// To maintain compatibility we resize the image to the desired dimensions and then
-	// pass that to MapLibre/Mapbox GL as a base64 string
-	private resizeImage(
-		imageUrl: string,
-		width: number,
-		height: number,
-		callback: (resizedDataURL: string) => void,
-	) {
-		const img = new Image();
-		img.crossOrigin = "anonymous"; // if loading from remote source
-		img.onload = () => {
-			const canvas = document.createElement("canvas");
-			canvas.width = width;
-			canvas.height = height;
-			const ctx = canvas.getContext("2d");
-			if (!ctx) {
-				throw new Error("Could not get canvas context");
-			}
-			ctx.drawImage(img, 0, 0, width, height);
-			const resizedDataURL = canvas.toDataURL(); // base64 string
-			callback(resizedDataURL);
-		};
-		img.src = imageUrl;
+		this.markers = new GLMarkerImages(this._map, this._prefixId);
+		this._initialDoubleClickZoom = this._map.doubleClickZoom.isEnabled();
 	}
 
 	private _renderBeforeLayerId: string | undefined;
 	private _prefixId: string;
+	private markers: GLMarkerImages;
+	private _initialDoubleClickZoom: boolean;
 	private _initialDragPan: boolean;
 	private _initialDragRotate: boolean;
 	protected usesFullSources = true;
-	private sources = new GeoJSONSourceCache();
+	private sources = new TerraDrawExtend.GeoJSONSourceCache();
 	private _map: MaplibreMap;
 	private _container: HTMLElement;
 
@@ -134,7 +100,7 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 		const minimum = parse(minVersion);
 
 		if (!actual || !minimum) {
-			return true;
+			return false;
 		}
 
 		const [a1, b1, c1] = actual;
@@ -295,10 +261,12 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 	private _setGeoJSONLayerData(
 		type: GeoJSONStoreGeometries["type"],
 		features: Iterable<Feature>,
-		diff?: SourceChanges,
+		diff?: TerraDrawExtend.SourceChanges,
 	) {
 		const id = `${this._prefixId}-${type.toLowerCase()}`;
-		const source = this._map.getSource(id) as GeoJSONSource;
+		const source = this._map.getSource(id) as GeoJSONSource | undefined;
+		// Replacing the map style can remove our sources before draw.stop().
+		if (!source) return;
 		// Adding an existing ID replaces its geometry and all its style properties.
 		if (diff && source.updateData) {
 			source.updateData(diff);
@@ -395,6 +363,7 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 	 * @param enabled Set to true to enable double-click to zoom, or false to disable it.
 	 */
 	public setDoubleClickToZoom(enabled: boolean) {
+		if (!this._initialDoubleClickZoom) return;
 		if (enabled) {
 			this._map.doubleClickZoom.enable();
 		} else {
@@ -450,27 +419,15 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 						.markerAnchor;
 					properties.markerAnchor = markerAnchor ?? "bottom";
 
-					if (styles.markerUrl && styles.markerWidth && styles.markerHeight) {
-						const id = `marker-${this.hashCode(styles.markerUrl)}`;
-
-						if (!this._map.hasImage(id)) {
-							this.resizeImage(
-								styles.markerUrl,
-								styles.markerWidth,
-								styles.markerHeight,
-								(resizedDataURL) => {
-									this._map.loadImage(resizedDataURL).then((image) => {
-										// Async so we check again if the image has been added
-										if (!this._map.hasImage(id)) {
-											this._map.addImage(id, image.data);
-										}
-									});
-								},
-							);
-						}
-
-						properties.markerId = id;
-						properties.pointWidth = 0; // Make circle invisible
+					const { markerUrl, markerWidth, markerHeight } = styles;
+					if (markerUrl && markerWidth && markerHeight) {
+						properties.markerId = this.markers.get(
+							markerUrl,
+							markerWidth,
+							markerHeight,
+						);
+						properties.pointWidth = 0;
+						properties.pointOutlineWidth = 0;
 					}
 				} else if (feature.geometry.type === "LineString") {
 					properties.lineStringDash = this.toGlDashArrayFromPixels(
@@ -510,7 +467,7 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 	 * */
 	public clear() {
 		super.clear();
-		this.sources = new GeoJSONSourceCache();
+		this.sources = new TerraDrawExtend.GeoJSONSourceCache();
 		// If we are not registered, do nothing
 		if (!this._currentModeCallbacks) {
 			return;
@@ -527,16 +484,24 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 	}
 
 	public unregister(): void {
+		if (!this._currentModeCallbacks) return;
 		super.unregister();
 
-		this._map.removeLayer(`${this._prefixId}-point`);
-		this._map.removeLayer(`${this._prefixId}-point-marker`);
-		this._map.removeSource(`${this._prefixId}-point`);
-		this._map.removeLayer(`${this._prefixId}-linestring`);
-		this._map.removeSource(`${this._prefixId}-linestring`);
-		this._map.removeLayer(`${this._prefixId}-polygon`);
-		this._map.removeLayer(`${this._prefixId}-polygon-outline`);
-		this._map.removeSource(`${this._prefixId}-polygon`);
+		for (const suffix of [
+			"point",
+			"point-marker",
+			"linestring",
+			"polygon",
+			"polygon-outline",
+		]) {
+			const id = `${this._prefixId}-${suffix}`;
+			if (this._map.getLayer(id)) this._map.removeLayer(id);
+		}
+		for (const suffix of ["point", "linestring", "polygon"]) {
+			const id = `${this._prefixId}-${suffix}`;
+			if (this._map.getSource(id)) this._map.removeSource(id);
+		}
+		this.markers.clear();
 	}
 
 	public register(callbacks: TerraDrawExtend.TerraDrawCallbacks) {
@@ -558,15 +523,78 @@ export class TerraDrawMapLibreGLAdapter<MapType> extends TerraDrawFrameAdapter {
 		);
 
 		if (this._renderBeforeLayerId) {
-			this._map.moveLayer(pointId, this._renderBeforeLayerId);
+			this._map.moveLayer(`${pointId}-marker`, this._renderBeforeLayerId);
+			this._map.moveLayer(pointId, `${pointId}-marker`);
 			this._map.moveLayer(lineStringId, pointId);
 			this._map.moveLayer(`${polygonStringId}-outline`, lineStringId);
 			this._map.moveLayer(polygonStringId, `${polygonStringId}-outline`);
 		}
 
-		// console.log('image added', image.data)
 		if (this._currentModeCallbacks?.onReady) {
 			this._currentModeCallbacks?.onReady();
 		}
+	}
+}
+
+// Resize once per URL and size without encoding and loading a second image.
+class GLMarkerImages {
+	private nextId = 0;
+	private images = new Map<
+		string,
+		{ id: string; state: "loading" | "loaded" | "failed" }
+	>();
+
+	constructor(
+		private map: MaplibreMap,
+		private prefix: string,
+	) {}
+
+	get(url: string, width: number, height: number) {
+		const key = `${width}x${height}:${url}`;
+		// Retry a failed request under the same ID so existing features recover too.
+		let entry = this.images.get(key);
+		if (entry && entry.state !== "failed") return entry.id;
+		if (!entry) {
+			let id: string;
+			do {
+				id = `${this.prefix}-marker-${this.nextId++}`;
+			} while (this.map.hasImage(id));
+			entry = { id, state: "loading" };
+			this.images.set(key, entry);
+		}
+		entry.state = "loading";
+		const { id } = entry;
+		const image = new Image();
+		image.crossOrigin = "anonymous";
+		image.onerror = () => {
+			entry.state = "failed";
+		};
+		image.onload = () => {
+			// A late callback may belong to a previous registration.
+			if (this.images.get(key) !== entry || this.map.hasImage(id)) return;
+			const canvas = document.createElement("canvas");
+			canvas.width = Math.max(1, Math.round(width));
+			canvas.height = Math.max(1, Math.round(height));
+			const context = canvas.getContext("2d");
+			if (!context) {
+				entry.state = "failed";
+				return;
+			}
+			context.drawImage(image, 0, 0, canvas.width, canvas.height);
+			this.map.addImage(
+				id,
+				context.getImageData(0, 0, canvas.width, canvas.height),
+			);
+			entry.state = "loaded";
+		};
+		image.src = url;
+		return id;
+	}
+
+	clear() {
+		for (const { id, state } of this.images.values()) {
+			if (state === "loaded" && this.map.hasImage(id)) this.map.removeImage(id);
+		}
+		this.images.clear();
 	}
 }

@@ -105,7 +105,7 @@ export function SetupOpenLayers(args: StoryArgs): HTMLElement {
 				controls,
 			});
 
-			args.afterRender?.(draw);
+			args.afterRender?.(draw, container);
 		});
 	});
 

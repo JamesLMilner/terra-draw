@@ -1,4 +1,5 @@
 import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 
 import { TerraDrawLeafletAdapter } from "terra-draw-leaflet-adapter";
 
@@ -66,10 +67,14 @@ class TestMap {
 
 		map.removeControl(map.zoomControl);
 
-		L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-			attribution:
-				'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-		}).addTo(map);
+		if (sessionStorage.getItem("offlineTiles") === "true") {
+			L.tileLayer(L.Util.emptyImageUrl).addTo(map);
+		} else {
+			L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+				attribution:
+					'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+			}).addTo(map);
+		}
 
 		return map;
 	}

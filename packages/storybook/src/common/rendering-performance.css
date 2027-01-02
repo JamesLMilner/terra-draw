@@ -1,0 +1,61 @@
+.td-benchmark {
+	font:
+		14px/1.4 system-ui,
+		sans-serif;
+	color: #192f47;
+	background: white;
+	padding: 16px;
+	border: 1px solid #dae2ec;
+	border-radius: 8px;
+}
+.td-benchmark form,
+.td-metrics {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+	align-items: end;
+	gap: 14px;
+}
+.td-benchmark select,
+.td-benchmark button {
+	display: block;
+	width: 100%;
+	height: 36px;
+	margin-top: 5px;
+	padding: 0 10px;
+	font: inherit;
+	border-radius: 5px;
+	border: 1px solid #b1bfce;
+	background: white;
+	color: inherit;
+}
+.td-benchmark button {
+	background: #155cab;
+	color: white;
+	font-weight: 600;
+	cursor: pointer;
+	border: 0;
+}
+.td-benchmark button:hover {
+	background: #104781;
+}
+.td-metrics {
+	margin: 18px 0 6px;
+	color: #48617b;
+	font-size: 13px;
+}
+.td-metrics strong {
+	display: block;
+	font-size: 22px;
+	color: #192f47;
+	font-variant-numeric: tabular-nums;
+}
+.td-benchmark small {
+	display: block;
+	margin-top: 6px;
+	color: #48617b;
+}
+.td-benchmark progress {
+	width: 100%;
+	height: 6px;
+	accent-color: #155cab;
+}

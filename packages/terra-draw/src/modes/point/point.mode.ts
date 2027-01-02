@@ -283,7 +283,7 @@ export class TerraDrawPointMode extends TerraDrawBaseDrawMode<PointModeStyling> 
 
 	/** @internal */
 	styleFeature(feature: GeoJSONStoreFeatures): TerraDrawAdapterStyling {
-		const styles = { ...getDefaultStyling() };
+		const styles = getDefaultStyling();
 
 		if (
 			feature.type === "Feature" &&

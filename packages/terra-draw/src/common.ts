@@ -309,6 +309,13 @@ export interface TerraDrawAdapter {
 	register(callbacks: TerraDrawCallbacks): void;
 	unregister(): void;
 	render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction): void;
+	// Adapters can opt into resolving only changed IDs at the next frame.
+	renderFromStore?(options: {
+		ids: FeatureId[];
+		restyle: boolean;
+		store: Pick<TerraDrawGeoJSONStore, "has" | "copy">;
+		getStyles: () => TerraDrawStylingFunction;
+	}): void;
 	clear(): void;
 	getCoordinatePrecision(): number;
 }

@@ -12,6 +12,14 @@ import {
 	clickToggleOnOff,
 } from "./setup";
 
+test.beforeEach(async ({ page, headless }) => {
+	if (headless || process.env.CI) {
+		await page.addInitScript(() =>
+			sessionStorage.setItem("offlineTiles", "true"),
+		);
+	}
+});
+
 test.describe("page setup", () => {
 	test("loads map", async ({ page }) => {
 		await page.goto(pageUrl);

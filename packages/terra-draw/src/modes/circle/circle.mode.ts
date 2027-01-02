@@ -432,7 +432,7 @@ export class TerraDrawCircleMode extends TerraDrawBaseDrawMode<CirclePolygonStyl
 
 	/** @internal */
 	styleFeature(feature: GeoJSONStoreFeatures): TerraDrawAdapterStyling {
-		const styles = { ...getDefaultStyling() };
+		const styles = getDefaultStyling();
 
 		if (
 			feature.type === "Feature" &&

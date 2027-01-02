@@ -1,3 +1,4 @@
+import { RenderingPerformance } from "./rendering-performance";
 import {
 	TerraDrawPointMode,
 	TerraDrawPolygonMode,
@@ -288,7 +289,9 @@ const Styling: Story = {
 		afterRender: (draw: TerraDraw) => {
 			setInterval(() => {
 				const features = draw.getSnapshot();
-				if (features.length === 0) return;
+				if (features.length === 0) {
+					return;
+				}
 				features.forEach((feature) => {
 					draw.updateFeatureProperties(feature.id!, {
 						randomColor: `#${Math.floor(Math.random() * 16777215).toString(16)}`,
@@ -1178,6 +1181,7 @@ const UndoRedo: Story = {
 };
 
 const AllStories = {
+	RenderingPerformance,
 	Point,
 	MarkerPNG,
 	MarkerJPG,

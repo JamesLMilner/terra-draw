@@ -22,8 +22,17 @@ const markerAnchorCoordinates: Record<string, [number, number]> = {
 	"bottom-right": [1, 1],
 };
 
+function matchesStyle<T extends L.PathOptions>(current: T, style: T) {
+	for (const key in style) {
+		if (current[key] !== style[key]) {
+			return false;
+		}
+	}
+	return true;
+}
+
 export class TerraDrawLeafletAdapter
-	extends TerraDrawExtend.TerraDrawBaseAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
 {
 	constructor(
 		config: {
@@ -40,62 +49,30 @@ export class TerraDrawLeafletAdapter
 
 	private _lib: typeof L;
 	private _map: L.Map;
-	private _panes: Record<string, HTMLStyleElement | undefined> = {};
 	private _container: HTMLElement;
-	private _layers: Record<string, L.GeoJSON<any>> = {};
+	private _layers = new Map<TerraDrawExtend.FeatureId, L.GeoJSON>();
 
-	/**
-	 * Creates a pane and its associated style sheet
-	 * @param pane - The pane name
-	 * @param zIndex - The zIndex value for the pane
-	 * @returns The created style element
-	 */
-	private createPaneStyleSheet(pane: string, zIndex: number) {
-		const baseZIndex = 600;
-		const style = document.createElement("style");
-		const paneZIndex = zIndex + baseZIndex;
-		style.innerHTML = `.leaflet-${pane}-pane {z-index: ${paneZIndex}`;
-		document.getElementsByTagName("head")[0].appendChild(style);
-		this._map.createPane(pane);
-		return style;
-	}
-
-	/**
-	 * Clears the panes created by the adapter
-	 * @returns void
-	 * */
-	private clearPanes() {
-		Object.values(this._panes).forEach((pane) => {
-			if (pane) {
-				pane.remove();
-			}
-		});
-		this._panes = {};
-	}
-
-	/**
-	 * Clears the leaflet layers created by the adapter
-	 * @returns void
-	 * */
-	private clearLayers() {
-		Object.values(this._layers).forEach((layer) => {
-			this._map.removeLayer(layer);
-		});
-		this._layers = {};
+	private getPaneId(zIndex: number) {
+		const id = String(zIndex);
+		// Leaflet caches renderers by pane name for the lifetime of the map.
+		if (!this._map.getPane(id)) {
+			const pane = this._map.createPane(id);
+			pane.style.zIndex = String(600 + zIndex);
+		}
+		return id;
 	}
 
 	/**
 	 * Styles a GeoJSON layer based on the styling function
 	 * @param styling - The styling function
 	 * */
-	private styleGeoJSONLayer(
-		styling: TerraDrawStylingFunction,
-	): L.GeoJSONOptions {
+	private styleGeoJSONLayer(styling: TerraDrawStylingFunction) {
 		return {
 			// Style points - convert markers to circle markers
 			pointToLayer: (
 				feature: GeoJSONStoreFeatures,
 				latlng: L.LatLngExpression,
+				existing?: L.CircleMarker,
 			) => {
 				if (!feature.properties) {
 					throw new Error("Feature has no properties");
@@ -107,15 +84,7 @@ export class TerraDrawLeafletAdapter
 				const mode = feature.properties.mode;
 				const modeStyle = styling[mode];
 				const featureStyles = modeStyle(feature);
-				const paneId = String(featureStyles.zIndex);
-				const pane = this._panes[paneId];
-
-				if (!pane) {
-					this._panes[paneId] = this.createPaneStyleSheet(
-						paneId,
-						featureStyles.zIndex,
-					);
-				}
+				const paneId = this.getPaneId(featureStyles.zIndex);
 
 				const markerUrl = featureStyles.markerUrl;
 				const markerHeight = featureStyles.markerHeight;
@@ -129,9 +98,13 @@ export class TerraDrawLeafletAdapter
 						markerAnchorCoordinates[markerAnchor ?? "bottom"];
 
 					// If a markerUrl is provided, use a divIcon to render the image
+					const image = document.createElement("img");
+					image.src = markerUrl;
+					image.style.width = `${markerWidth}px`;
+					image.style.height = `${markerHeight}px`;
 					const icon = this._lib.divIcon({
 						className: "",
-						html: `<img src="${markerUrl}" style="width: ${markerWidth}px; height: ${markerHeight}px;" />`,
+						html: image,
 						iconSize: [markerWidth, markerHeight],
 						iconAnchor: [markerWidth * anchorX, markerHeight * anchorY],
 					});
@@ -161,14 +134,20 @@ export class TerraDrawLeafletAdapter
 					interactive: false, // Removes mouse hover cursor styles
 				} as L.CircleMarkerOptions;
 
-				const marker = this._lib.circleMarker(latlng, styles);
-
-				return marker;
+				// Moving a circle needs only one redraw when its visual style is unchanged.
+				if (existing && matchesStyle(existing.options, styles)) {
+					existing.feature = feature as GeoJSONStoreFeatures<GeoJSON.Point>;
+					existing.setLatLng(latlng);
+					existing.bringToFront();
+					return existing;
+				}
+				return this._lib.circleMarker(latlng, styles);
 			},
 
 			// Style LineStrings and Polygons
 			style: (_feature) => {
-				if (!_feature || !_feature.properties) {
+				// Circle markers already received their styles in pointToLayer.
+				if (!_feature?.properties || _feature.geometry.type === "Point") {
 					return {};
 				}
 
@@ -177,15 +156,7 @@ export class TerraDrawLeafletAdapter
 				const mode = feature.properties.mode as string;
 				const modeStyle = styling[mode];
 				const featureStyles = modeStyle(feature);
-				const paneId = String(featureStyles.zIndex);
-				const pane = this._panes[paneId];
-
-				if (!pane) {
-					this._panes[paneId] = this.createPaneStyleSheet(
-						paneId,
-						featureStyles.zIndex,
-					);
-				}
+				const paneId = this.getPaneId(featureStyles.zIndex);
 
 				if (feature.geometry.type === "LineString") {
 					// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
@@ -229,7 +200,7 @@ export class TerraDrawLeafletAdapter
 
 				return {};
 			},
-		};
+		} satisfies L.GeoJSONOptions;
 	}
 
 	/**
@@ -341,80 +312,115 @@ export class TerraDrawLeafletAdapter
 		}
 	}
 
+	private updatePath(
+		path: L.Layer,
+		feature: GeoJSONStoreFeatures,
+		style: L.PathOptions,
+		updateGeometry: boolean,
+	) {
+		const geometry = feature.geometry;
+		// A caller can mutate the original feature. Check the actual Leaflet layer.
+		// Polygons inherit from Polyline and paths are bound to their original pane.
+		if (
+			!(path instanceof this._lib.Polyline) ||
+			path instanceof this._lib.Polygon !== (geometry.type === "Polygon") ||
+			path.options.pane !== style.pane
+		) {
+			return false;
+		}
+
+		path.feature = feature;
+		if (updateGeometry) {
+			path.setLatLngs(
+				this._lib.GeoJSON.coordsToLatLngs(
+					geometry.coordinates,
+					geometry.type === "Polygon" ? 1 : 0,
+				),
+			);
+		}
+		if (!matchesStyle(path.options, style)) {
+			path.setStyle(style);
+		}
+		// Preserve the stacking order of removing and re-adding the path.
+		path.bringToFront();
+		return true;
+	}
+
 	/**
 	 * Renders GeoJSON features on the map using the provided styling configuration.
 	 * @param changes An object containing arrays of created, updated, and unchanged features to render.
 	 * @param styling An object mapping draw modes to feature styling functions
 	 */
-	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
-		changes.created.forEach((created) => {
-			if (!created.id) {
-				// This should never happen but protects against a run time error
-				return;
+	protected renderFrame(
+		changes: TerraDrawChanges,
+		styling: TerraDrawStylingFunction,
+	) {
+		// Leaflet events can synchronously clear or stop the draw instance.
+		// clear() replaces the registry, invalidating this frame.
+		const layers = this._layers;
+		for (const id of changes.deletedIds) {
+			const layer = layers.get(id);
+			if (layer) {
+				layers.delete(id);
+				this._map.removeLayer(layer);
 			}
-			this._layers[created.id] = this._lib.geoJSON(
-				created,
-				this.styleGeoJSONLayer(styling),
-			);
-			this._map.addLayer(this._layers[created.id]);
-		});
-
-		changes.deletedIds.forEach((deleted) => {
-			if (this._layers[deleted]) {
-				this._map.removeLayer(this._layers[deleted]);
-				delete this._layers[deleted];
+		}
+		const options = this.styleGeoJSONLayer(styling);
+		for (const group of [changes.created, changes.updated, changes.unchanged]) {
+			for (const feature of group) {
+				if (layers !== this._layers) {
+					return;
+				}
+				const id = feature.id as TerraDrawExtend.FeatureId;
+				const existing = layers.get(id);
+				const child = existing?.getLayers?.()[0];
+				// Applications can remove either the group or its child via Leaflet.
+				const attached =
+					existing &&
+					child &&
+					this._map.hasLayer(existing) &&
+					this._map.hasLayer(child);
+				let layerOptions: L.GeoJSONOptions = options;
+				if (attached && feature.geometry.type === "Point") {
+					if (child instanceof this._lib.CircleMarker) {
+						const latlng = this._lib.GeoJSON.coordsToLatLng(
+							feature.geometry.coordinates as [number, number],
+						);
+						const next = options.pointToLayer(feature, latlng, child);
+						if (next === child) {
+							continue;
+						}
+						layerOptions = { ...options, pointToLayer: () => next };
+					}
+				} else if (attached) {
+					const style = options.style(feature);
+					const updateGeometry = group !== changes.unchanged;
+					if (this.updatePath(child, feature, style, updateGeometry)) {
+						existing.options.style = options.style;
+						continue;
+					}
+					layerOptions = { ...options, style };
+				}
+				if (existing) {
+					layers.delete(id);
+					this._map.removeLayer(existing);
+				}
+				const layer = this._lib.geoJSON(feature, layerOptions);
+				// Precomputed styles and markers apply only to the initial feature.
+				if (layerOptions !== options) {
+					Object.assign(layer.options, options);
+				}
+				if (layers !== this._layers) {
+					return;
+				}
+				// A layeradd listener may clear while Leaflet is still attaching a child.
+				this._map.addLayer(layer);
+				if (layers !== this._layers) {
+					this._map.removeLayer(layer);
+					return;
+				}
+				layers.set(id, layer);
 			}
-		});
-
-		changes.updated.forEach((updated) => {
-			if (!updated.id) {
-				// This should never happen but protects against a run time error
-				return;
-			}
-
-			// Remove the layer if it exists
-			if (this._layers[updated.id]) {
-				this._map.removeLayer(this._layers[updated.id]);
-			}
-
-			// Create a new layer to replace it with new styling
-			this._layers[updated.id] = this._lib.geoJSON(
-				updated,
-				this.styleGeoJSONLayer(styling),
-			);
-			this._map.addLayer(this._layers[updated.id]);
-		});
-
-		// Handle the scenario where only the styles have change and not the geometries
-		const isStylingChange =
-			changes.created.length === 0 &&
-			changes.updated.length === 0 &&
-			changes.deletedIds.length === 0;
-
-		if (isStylingChange) {
-			const scheduleStyleUpdates: (() => void)[] = [];
-
-			Object.keys(this._layers).forEach((layer) => {
-				scheduleStyleUpdates.push(() => {
-					const layerObj = this._layers[layer];
-					const layerGeoJSON = layerObj.toGeoJSON();
-					this._map.removeLayer(layerObj);
-
-					const newLayer = this._lib.geoJSON(
-						layerGeoJSON,
-						this.styleGeoJSONLayer(styling),
-					);
-					this._layers[layer] = newLayer;
-
-					newLayer.addTo(this._map);
-					this._map.addLayer(this._layers[layer]);
-				});
-			});
-
-			// TODO: without rAF, this seems to not update styles when there is only 1 layer
-			setTimeout(() => {
-				scheduleStyleUpdates.forEach((rerender) => rerender());
-			});
 		}
 	}
 
@@ -423,13 +429,11 @@ export class TerraDrawLeafletAdapter
 	 * @returns void
 	 * */
 	public clear() {
-		if (this._currentModeCallbacks) {
-			// Clear up state first
-			this._currentModeCallbacks.onClear();
-
-			// Then clean up rendering
-			this.clearLayers();
-			this.clearPanes();
+		super.clear();
+		const layers = this._layers;
+		this._layers = new Map();
+		for (const layer of layers.values()) {
+			this._map.removeLayer(layer);
 		}
 	}
 

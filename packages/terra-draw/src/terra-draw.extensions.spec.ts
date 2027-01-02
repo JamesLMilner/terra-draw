@@ -39,6 +39,73 @@ describe("Terra Draw", () => {
 			});
 		});
 
+		it("sends synchronous snapshots to adapters implementing only render", () => {
+			const adapter = new TerraDrawTestAdapter({ lib: {} });
+			const render = jest.spyOn(adapter, "render");
+			const draw = new TerraDraw({
+				adapter,
+				modes: [new TerraDrawPointMode()],
+				tracked: false,
+			});
+			draw.start();
+			const [first, second] = draw.addFeatures(
+				[1, 2].map((x) => ({
+					type: "Feature",
+					geometry: { type: "Point", coordinates: [x, 1] },
+					properties: { mode: "point" },
+				})),
+			);
+			const [original, unchanged] = render.mock.calls[0][0].created;
+			const geometry = { type: "Point" as const, coordinates: [3, 4] };
+			draw.updateFeatureGeometry(first.id!, geometry);
+			expect(render.mock.calls[1][0]).toEqual({
+				created: [],
+				updated: [{ ...original, geometry }],
+				unchanged: [unchanged],
+				deletedIds: [],
+			});
+			draw.removeFeatures([second.id!]);
+			expect(render.mock.calls[2][0]).toEqual({
+				created: [],
+				updated: [],
+				unchanged: [{ ...original, geometry }],
+				deletedIds: [second.id],
+			});
+			draw.stop();
+		});
+
+		it("supports renderFromStore on an independently implemented adapter", () => {
+			const adapter = Object.assign(new TerraDrawTestAdapter({ lib: {} }), {
+				renderFromStore: jest.fn(),
+			});
+			const render = jest.spyOn(adapter, "render");
+			const draw = new TerraDraw({
+				adapter,
+				modes: [new TerraDrawPointMode()],
+				tracked: false,
+			});
+			draw.start();
+			const [result] = draw.addFeatures([
+				{
+					type: "Feature",
+					geometry: { type: "Point", coordinates: [0, 0] },
+					properties: { mode: "point" },
+				},
+			]);
+			const [{ ids, restyle, store, getStyles }] =
+				adapter.renderFromStore.mock.calls[0];
+			expect(ids).toEqual([result.id]);
+			expect(restyle).toBe(false);
+			expect(store.copy(result.id)).toEqual(draw.getSnapshot()[0]);
+			draw.setModeStyles("point", { pointColor: "#123456" });
+			expect(adapter.renderFromStore.mock.calls[1][0].restyle).toBe(true);
+			expect(getStyles().point(store.copy(result.id)).pointColor).toBe(
+				"#123456",
+			);
+			expect(render).not.toHaveBeenCalled();
+			draw.stop();
+		});
+
 		describe("start and stop methods", () => {
 			it("work as expected", () => {
 				const draw = new TerraDraw({

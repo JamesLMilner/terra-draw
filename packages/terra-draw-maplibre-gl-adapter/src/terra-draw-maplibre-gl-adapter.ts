@@ -19,7 +19,7 @@ import {
 import { Feature, LineString, Point, Polygon } from "geojson";
 
 export class TerraDrawMapLibreGLAdapter<MapType>
-	extends TerraDrawExtend.TerraDrawBaseAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
 {
 	constructor(
 		config: {
@@ -38,48 +38,18 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		this._initialDragPan = this._map.dragPan.isEnabled();
 		this._renderBeforeLayerId = config.renderBelowLayerId;
 		this._prefixId = config.prefixId || "td";
-	}
-
-	private hashCode(str: string): number {
-		let hash = 0;
-		for (let i = 0; i < str.length; i++) {
-			hash = (hash << 5) - hash + str.charCodeAt(i);
-			hash |= 0; // Force to 32-bit integer
-		}
-		return Math.abs(hash);
-	}
-
-	// MapLibre/Mapbox GL do not support sizing icons on both the X and Y axis independently
-	// To maintain compatibility we resize the image to the desired dimensions and then
-	// pass that to MapLibre/Mapbox GL as a base64 string
-	private resizeImage(
-		imageUrl: string,
-		width: number,
-		height: number,
-		callback: (resizedDataURL: string) => void,
-	) {
-		const img = new Image();
-		img.crossOrigin = "anonymous"; // if loading from remote source
-		img.onload = () => {
-			const canvas = document.createElement("canvas");
-			canvas.width = width;
-			canvas.height = height;
-			const ctx = canvas.getContext("2d");
-			if (!ctx) {
-				throw new Error("Could not get canvas context");
-			}
-			ctx.drawImage(img, 0, 0, width, height);
-			const resizedDataURL = canvas.toDataURL(); // base64 string
-			callback(resizedDataURL);
-		};
-		img.src = imageUrl;
+		this.markers = new GLMarkerImages(this._map, this._prefixId);
+		this._initialDoubleClickZoom = this._map.doubleClickZoom.isEnabled();
 	}
 
 	private _renderBeforeLayerId: string | undefined;
 	private _prefixId: string;
+	private markers: GLMarkerImages;
+	private _initialDoubleClickZoom: boolean;
 	private _initialDragPan: boolean;
 	private _initialDragRotate: boolean;
-	private _nextRender: number | undefined;
+	protected usesFullSources = true;
+	private sources = new TerraDrawExtend.GeoJSONSourceCache();
 	private _map: MaplibreMap;
 	private _container: HTMLElement;
 
@@ -130,14 +100,18 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		const minimum = parse(minVersion);
 
 		if (!actual || !minimum) {
-			return true;
+			return false;
 		}
 
 		const [a1, b1, c1] = actual;
 		const [a2, b2, c2] = minimum;
 
-		if (a1 !== a2) return a1 > a2;
-		if (b1 !== b2) return b1 > b2;
+		if (a1 !== a2) {
+			return a1 > a2;
+		}
+		if (b1 !== b2) {
+			return b1 > b2;
+		}
 		return c1 >= c2;
 	}
 
@@ -284,54 +258,24 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		return id;
 	}
 
-	private _setGeoJSONLayerData<T extends GeoJSONStoreGeometries>(
-		featureType: Feature<T>["geometry"]["type"],
-		features: Feature<T>[],
+	private _setGeoJSONLayerData(
+		type: GeoJSONStoreGeometries["type"],
+		features: Iterable<Feature>,
+		diff?: TerraDrawExtend.SourceChanges,
 	) {
-		const id = `${this._prefixId}-${featureType.toLowerCase()}`;
-		(this._map.getSource(id) as GeoJSONSource).setData({
+		const id = `${this._prefixId}-${type.toLowerCase()}`;
+		const source = this._map.getSource(id) as GeoJSONSource | undefined;
+		// Replacing the map style can remove our sources before draw.stop().
+		if (!source) return;
+		// Adding an existing ID replaces its geometry and all its style properties.
+		if (diff && source.updateData) {
+			source.updateData(diff);
+			return;
+		}
+		source.setData({
 			type: "FeatureCollection",
-			features: features,
+			features: Array.from(features),
 		});
-		return id;
-	}
-
-	private changedIds: {
-		deletion: boolean;
-		points: boolean;
-		linestrings: boolean;
-		polygons: boolean;
-		styling: boolean;
-	} = {
-		deletion: false,
-		points: false,
-		linestrings: false,
-		polygons: false,
-		styling: false,
-	};
-
-	private updateChangedIds(changes: TerraDrawChanges) {
-		[...changes.updated, ...changes.created].forEach((feature) => {
-			if (feature.geometry.type === "Point") {
-				this.changedIds.points = true;
-			} else if (feature.geometry.type === "LineString") {
-				this.changedIds.linestrings = true;
-			} else if (feature.geometry.type === "Polygon") {
-				this.changedIds.polygons = true;
-			}
-		});
-
-		if (changes.deletedIds.length > 0) {
-			this.changedIds.deletion = true;
-		}
-
-		if (
-			changes.created.length === 0 &&
-			changes.updated.length === 0 &&
-			changes.deletedIds.length === 0
-		) {
-			this.changedIds.styling = true;
-		}
 	}
 
 	/**
@@ -419,6 +363,7 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	 * @param enabled Set to true to enable double-click to zoom, or false to disable it.
 	 */
 	public setDoubleClickToZoom(enabled: boolean) {
+		if (!this._initialDoubleClickZoom) return;
 		if (enabled) {
 			this._map.doubleClickZoom.enable();
 		} else {
@@ -431,43 +376,18 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	 * @param changes An object containing arrays of created, updated, and unchanged features to render.
 	 * @param styling An object mapping draw modes to feature styling functions
 	 */
-	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
-		this.updateChangedIds(changes);
-
-		if (this._nextRender) {
-			cancelAnimationFrame(this._nextRender);
-		}
-
-		// Because Maplibre GL makes us pass in a full re-render of all the features
-		// we can do debounce rendering to only render the last render in a given
-		// frame bucket (16ms)
-		this._nextRender = requestAnimationFrame(() => {
-			// Because unregister may be called synchronously, and the rAF can occur after
-			// it lets ensure the adapter is actually registered
-			if (!this._currentModeCallbacks) {
-				return;
-			}
-
-			// Get a map of the changed feature IDs by geometry type
-			// We use this to determine which MB layers need to be updated
-
-			const features = [
-				...changes.created,
-				...changes.updated,
-				...changes.unchanged,
-			];
-
-			const points = [];
-			const linestrings = [];
-			const polygons = [];
-
-			for (let i = 0; i < features.length; i++) {
-				const feature = features[i];
+	protected renderFrame(
+		changes: TerraDrawChanges,
+		styling: TerraDrawStylingFunction,
+		restyle: boolean,
+	) {
+		this.sources.update(
+			changes,
+			restyle,
+			(feature) => {
 				const { properties } = feature;
 				const mode = properties.mode as string;
 				const styles = styling[mode](feature);
-				properties.zIndex = styles.zIndex;
-
 				// Set the zIndex property for the feature regardless of geometry type
 				// NOTE: Render ordering is predominately controlled by the layer order.
 				// In this instance we are only controlling the zIndex order in relation to the layer itself. Since we have a
@@ -499,30 +419,16 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						.markerAnchor;
 					properties.markerAnchor = markerAnchor ?? "bottom";
 
-					if (styles.markerUrl && styles.markerWidth && styles.markerHeight) {
-						const id = `marker-${this.hashCode(styles.markerUrl)}`;
-
-						if (!this._map.hasImage(id)) {
-							this.resizeImage(
-								styles.markerUrl,
-								styles.markerWidth,
-								styles.markerHeight,
-								(resizedDataURL) => {
-									this._map.loadImage(resizedDataURL).then((image) => {
-										// Async so we check again if the image has been added
-										if (!this._map.hasImage(id)) {
-											this._map.addImage(id, image.data);
-										}
-									});
-								},
-							);
-						}
-
-						properties.markerId = id;
-						properties.pointWidth = 0; // Make circle invisible
+					const { markerUrl, markerWidth, markerHeight } = styles;
+					if (markerUrl && markerWidth && markerHeight) {
+						properties.markerId = this.markers.get(
+							markerUrl,
+							markerWidth,
+							markerHeight,
+						);
+						properties.pointWidth = 0;
+						properties.pointOutlineWidth = 0;
 					}
-
-					points.push(feature);
 				} else if (feature.geometry.type === "LineString") {
 					properties.lineStringDash = this.toGlDashArrayFromPixels(
 						// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
@@ -538,7 +444,6 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						.lineStringOpacity;
 					properties.lineStringOpacity =
 						lineStringOpacity === undefined ? 1 : lineStringOpacity;
-					linestrings.push(feature);
 				} else if (feature.geometry.type === "Polygon") {
 					const polygonOutlineOpacity = (
 						styles as { polygonOutlineOpacity?: number }
@@ -550,48 +455,10 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 						polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
 					properties.polygonOutlineColor = styles.polygonOutlineColor;
 					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
-					polygons.push(feature);
 				}
-			}
-
-			// If deletion occurred we always have to update all layers
-			// as we don't know the type (TODO: perhaps we could pass that back?)
-			const deletionOccurred = this.changedIds.deletion;
-			const styleUpdatedOccurred = this.changedIds.styling;
-			const forceUpdate = deletionOccurred || styleUpdatedOccurred;
-
-			// Determine if we need to update each layer by geometry type
-			const updatePoints = forceUpdate || this.changedIds.points;
-			const updateLineStrings = forceUpdate || this.changedIds.linestrings;
-			const updatedPolygon = forceUpdate || this.changedIds.polygons;
-
-			if (updatePoints) {
-				this._setGeoJSONLayerData<Point>("Point", points as Feature<Point>[]);
-			}
-
-			if (updateLineStrings) {
-				this._setGeoJSONLayerData<LineString>(
-					"LineString",
-					linestrings as Feature<LineString>[],
-				);
-			}
-
-			if (updatedPolygon) {
-				this._setGeoJSONLayerData<Polygon>(
-					"Polygon",
-					polygons as Feature<Polygon>[],
-				);
-			}
-
-			// Reset changed ids
-			this.changedIds = {
-				points: false,
-				linestrings: false,
-				polygons: false,
-				deletion: false,
-				styling: false,
-			};
-		});
+			},
+			(type, features, diff) => this._setGeoJSONLayerData(type, features, diff),
+		);
 	}
 
 	/**
@@ -599,25 +466,17 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	 * @returns void
 	 * */
 	public clear() {
+		super.clear();
+		this.sources = new TerraDrawExtend.GeoJSONSourceCache();
 		// If we are not registered, do nothing
 		if (!this._currentModeCallbacks) {
 			return;
 		}
+		this._setGeoJSONLayerData("Point", []);
 
-		// Clear up state first
-		this._currentModeCallbacks.onClear();
+		this._setGeoJSONLayerData("LineString", []);
 
-		// TODO: This is necessary to prevent render artifacts, perhaps there is a nicer solution?
-		if (this._nextRender) {
-			cancelAnimationFrame(this._nextRender);
-			this._nextRender = undefined;
-		}
-
-		this._setGeoJSONLayerData<Point>("Point", []);
-
-		this._setGeoJSONLayerData<LineString>("LineString", []);
-
-		this._setGeoJSONLayerData<Polygon>("Polygon", []);
+		this._setGeoJSONLayerData("Polygon", []);
 	}
 
 	public getCoordinatePrecision(): number {
@@ -625,24 +484,24 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 	}
 
 	public unregister(): void {
+		if (!this._currentModeCallbacks) return;
 		super.unregister();
 
-		this.changedIds = {
-			points: false,
-			linestrings: false,
-			polygons: false,
-			deletion: false,
-			styling: false,
-		};
-
-		this._map.removeLayer(`${this._prefixId}-point`);
-		this._map.removeLayer(`${this._prefixId}-point-marker`);
-		this._map.removeSource(`${this._prefixId}-point`);
-		this._map.removeLayer(`${this._prefixId}-linestring`);
-		this._map.removeSource(`${this._prefixId}-linestring`);
-		this._map.removeLayer(`${this._prefixId}-polygon`);
-		this._map.removeLayer(`${this._prefixId}-polygon-outline`);
-		this._map.removeSource(`${this._prefixId}-polygon`);
+		for (const suffix of [
+			"point",
+			"point-marker",
+			"linestring",
+			"polygon",
+			"polygon-outline",
+		]) {
+			const id = `${this._prefixId}-${suffix}`;
+			if (this._map.getLayer(id)) this._map.removeLayer(id);
+		}
+		for (const suffix of ["point", "linestring", "polygon"]) {
+			const id = `${this._prefixId}-${suffix}`;
+			if (this._map.getSource(id)) this._map.removeSource(id);
+		}
+		this.markers.clear();
 	}
 
 	public register(callbacks: TerraDrawExtend.TerraDrawCallbacks) {
@@ -664,15 +523,78 @@ export class TerraDrawMapLibreGLAdapter<MapType>
 		);
 
 		if (this._renderBeforeLayerId) {
-			this._map.moveLayer(pointId, this._renderBeforeLayerId);
+			this._map.moveLayer(`${pointId}-marker`, this._renderBeforeLayerId);
+			this._map.moveLayer(pointId, `${pointId}-marker`);
 			this._map.moveLayer(lineStringId, pointId);
 			this._map.moveLayer(`${polygonStringId}-outline`, lineStringId);
 			this._map.moveLayer(polygonStringId, `${polygonStringId}-outline`);
 		}
 
-		// console.log('image added', image.data)
 		if (this._currentModeCallbacks?.onReady) {
 			this._currentModeCallbacks?.onReady();
 		}
+	}
+}
+
+// Resize once per URL and size without encoding and loading a second image.
+class GLMarkerImages {
+	private nextId = 0;
+	private images = new Map<
+		string,
+		{ id: string; state: "loading" | "loaded" | "failed" }
+	>();
+
+	constructor(
+		private map: MaplibreMap,
+		private prefix: string,
+	) {}
+
+	get(url: string, width: number, height: number) {
+		const key = `${width}x${height}:${url}`;
+		// Retry a failed request under the same ID so existing features recover too.
+		let entry = this.images.get(key);
+		if (entry && entry.state !== "failed") return entry.id;
+		if (!entry) {
+			let id: string;
+			do {
+				id = `${this.prefix}-marker-${this.nextId++}`;
+			} while (this.map.hasImage(id));
+			entry = { id, state: "loading" };
+			this.images.set(key, entry);
+		}
+		entry.state = "loading";
+		const { id } = entry;
+		const image = new Image();
+		image.crossOrigin = "anonymous";
+		image.onerror = () => {
+			entry.state = "failed";
+		};
+		image.onload = () => {
+			// A late callback may belong to a previous registration.
+			if (this.images.get(key) !== entry || this.map.hasImage(id)) return;
+			const canvas = document.createElement("canvas");
+			canvas.width = Math.max(1, Math.round(width));
+			canvas.height = Math.max(1, Math.round(height));
+			const context = canvas.getContext("2d");
+			if (!context) {
+				entry.state = "failed";
+				return;
+			}
+			context.drawImage(image, 0, 0, canvas.width, canvas.height);
+			this.map.addImage(
+				id,
+				context.getImageData(0, 0, canvas.width, canvas.height),
+			);
+			entry.state = "loaded";
+		};
+		image.src = url;
+		return id;
+	}
+
+	clear() {
+		for (const { id, state } of this.images.values()) {
+			if (state === "loaded" && this.map.hasImage(id)) this.map.removeImage(id);
+		}
+		this.images.clear();
 	}
 }

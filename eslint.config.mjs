@@ -42,7 +42,7 @@ export default [
 	},
 	{
 		name: "prettier", // Configuration name
-		files: ["**/*.{js,jsx,ts,tsx,json,md,yml,yaml,html,css}"],
+		files: ["**/*.{js,jsx,ts,tsx,json,md,yml,yaml,html}"],
 		ignores: ['**.json'],
 		plugins: {
 			prettier: eslintPluginPrettier, // Include Prettier plugin

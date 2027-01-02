@@ -16,7 +16,7 @@ export interface StoryArgs {
 	zoom: number;
 	modes: (() => Modes)[];
 	instructions?: string;
-	afterRender?: (draw: TerraDraw) => void;
+	afterRender?: (draw: TerraDraw, container: HTMLElement) => void;
 	showButtons?: boolean;
 	enableUndoRedo?: boolean;
 }

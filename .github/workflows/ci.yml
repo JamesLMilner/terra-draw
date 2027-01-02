@@ -48,7 +48,7 @@ jobs:
       - name: Build terra-draw
         run: cd packages/terra-draw && npm run build
       - name: Install Playwright
-        run: cd packages/storybook && npx playwright install
+        run: cd packages/storybook && npx playwright install --only-shell chromium
         timeout-minutes: 10
       - name: Run storybook smoke tests
         if: ${{ env.GOOGLE_API_KEY != '' && env.MAPBOX_ACCESS_TOKEN != '' }}
@@ -112,18 +112,12 @@ jobs:
         with:
           path: |
             ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
-      - name: Install e2e test
-        working-directory: ./packages/e2e
-        run: npm ci --ignore-scripts
-      - run: npx playwright install --with-deps
-        working-directory: ./packages/e2e
-        timeout-minutes: 10
+          key: ${{ runner.os }}-playwright-chromium-shell-${{ env.PLAYWRIGHT_VERSION }}
+      - name: Install Chromium headless shell and dependencies
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-      - run: npx playwright install-deps
         working-directory: ./packages/e2e
+        run: npx playwright install --with-deps --only-shell chromium
         timeout-minutes: 10
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
       - name: Run Playwright tests
         working-directory: ./packages/e2e
         run: npm run test

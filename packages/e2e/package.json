@@ -7,7 +7,7 @@
 	"scripts": {
 		"build": "vite build",
 		"serve": "vite",
-		"test": "playwright test --workers=1",
+		"test": "playwright test",
 		"test:help": "playwright test --help",
 		"test:ui": "playwright test --ui --headed"
 	},
@@ -15,7 +15,7 @@
 	"license": "MIT",
 	"dependencies": {
 		"leaflet": "1.9.4",
-		"terra-draw": "1.42.0",
+		"terra-draw": "1.42.1",
 		"terra-draw-leaflet-adapter": "1.4.1"
 	},
 	"devDependencies": {

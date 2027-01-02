@@ -108,7 +108,7 @@ export function SetupMapbox(args: StoryArgs): HTMLElement {
 				controls,
 			});
 
-			args.afterRender?.(draw);
+			args.afterRender?.(draw, container);
 		});
 	});
 

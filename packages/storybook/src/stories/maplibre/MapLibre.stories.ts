@@ -73,3 +73,4 @@ export const ProgrammaticRotate = AllStories.ProgrammaticRotate;
 export const ProgrammaticScale = AllStories.ProgrammaticScale;
 export const ProgrammaticUpdate = AllStories.ProgrammaticUpdate;
 export const UndoRedo = AllStories.UndoRedo;
+export const RenderingPerformance = AllStories.RenderingPerformance;

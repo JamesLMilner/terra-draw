@@ -94,7 +94,7 @@ export function SetupMapLibre(args: StoryArgs): HTMLElement {
 					controls,
 				});
 
-				args.afterRender?.(draw);
+				args.afterRender?.(draw, container);
 			});
 		} catch (error) {
 			// eslint-disable-next-line no-console

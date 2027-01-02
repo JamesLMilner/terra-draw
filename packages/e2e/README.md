@@ -12,16 +12,16 @@ npm install
 
 ## Running
 
-You can run the tests headless (i.e. no opening of Chromimum) like so:
+Headless and CI runs use transparent tiles to avoid external map requests.
 
 ```shell
 npm run test
 ```
 
-Or you can run them headed (i.e. Chromimum will open and you will see the tests run) like so:
+To watch the tests locally in Chromium with live OpenStreetMap tiles, run
 
 ```shell
-npm run test:headed
+npm run test:ui
 ```
 
 ## Tests

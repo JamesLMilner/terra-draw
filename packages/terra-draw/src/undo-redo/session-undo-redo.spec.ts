@@ -14,6 +14,7 @@ import {
 	TerraDrawRectangleMode,
 	TerraDrawSectorMode,
 	TerraDrawSensorMode,
+	TerraDrawSelectMode,
 } from "../terra-draw";
 import { TerraDrawTestAdapter } from "../terra-draw.extensions.spec";
 import { MockCursorEvent } from "../test/mock-cursor-event";
@@ -224,6 +225,194 @@ describe("Undo/Redo", () => {
 		manager.register({
 			draw,
 			onHistoryChange,
+		});
+	});
+
+	describe("restoring selection", () => {
+		let selectMode: TerraDrawSelectMode;
+		let id: FeatureId;
+
+		beforeEach(() => {
+			selectMode = new TerraDrawSelectMode({
+				flags: {
+					linestring: {
+						feature: {
+							draggable: true,
+							coordinates: { draggable: true, midpoints: true },
+						},
+					},
+				},
+			});
+			const selectionAdapter = new TerraDrawTestAdapter({
+				lib: {},
+				coordinatePrecision: 9,
+			});
+			selectionAdapter.project = (lng, lat) => ({ x: lng * 40, y: lat * 40 });
+			selectionAdapter.unproject = (x, y) => ({ lng: x / 40, lat: y / 40 });
+			draw = new TerraDraw({
+				adapter: selectionAdapter,
+				modes: [new TerraDrawLineStringMode(), selectMode],
+				undoRedo: { sessionLevel: new TerraDrawSessionUndoRedo() },
+			});
+			draw.start();
+			draw.setMode("select");
+			id = draw.addFeatures([
+				{
+					type: "Feature",
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[0, 0],
+							[10, 0],
+						],
+					},
+					properties: { mode: "linestring" },
+				},
+			])[0].id!;
+			draw.clearUndoRedoHistory();
+			draw.selectFeature(id);
+		});
+
+		const expectSelection = (selected: boolean, latitude: number) => {
+			const snapshot = draw.getSnapshot();
+			expect(
+				snapshot
+					.filter((feature) => feature.properties.selected)
+					.map((feature) => feature.id),
+			).toEqual(selected ? [id] : []);
+			expect(
+				snapshot
+					.filter((feature) => feature.properties.selectionPoint)
+					.map((feature) => feature.geometry),
+			).toEqual(
+				selected
+					? [
+							{ type: "Point", coordinates: [0, 0] },
+							{ type: "Point", coordinates: [10, latitude] },
+						]
+					: [],
+			);
+			expect(
+				snapshot
+					.filter((feature) => feature.properties.midPoint)
+					.map((feature) => feature.geometry),
+			).toEqual(
+				selected ? [{ type: "Point", coordinates: [5, latitude / 2] }] : [],
+			);
+		};
+
+		it.each(["api", "drag"])(
+			"restores selection and handles after %s edits on undo and redo",
+			(origin) => {
+				for (const latitude of [1, 2]) {
+					if (origin === "api") {
+						draw.updateFeatureGeometry(id, {
+							type: "LineString",
+							coordinates: [
+								[0, 0],
+								[10, latitude],
+							],
+						});
+					} else {
+						selectMode.onDragStart(
+							MockCursorEvent({ lng: 10, lat: latitude - 1 }),
+							jest.fn(),
+						);
+						selectMode.onDrag(
+							MockCursorEvent({ lng: 10, lat: latitude }),
+							jest.fn(),
+						);
+						selectMode.onDragEnd(
+							MockCursorEvent({ lng: 10, lat: latitude }),
+							jest.fn(),
+						);
+					}
+				}
+				draw.deselectFeature(id);
+
+				expect(draw.undo()).toBe(true);
+				expectSelection(true, 1);
+				draw.deselectFeature(id);
+				expectSelection(false, 1);
+
+				expect(draw.redo()).toBe(true);
+				expectSelection(true, 2);
+				selectMode.onClick(MockCursorEvent({ lng: 50, lat: 50 }));
+				expectSelection(false, 2);
+			},
+		);
+
+		it.each(["single", "batch"])(
+			"restores selection when undoing a %s deletion",
+			(kind) => {
+				let ids = [id];
+				if (kind === "batch") {
+					const otherId = draw.addFeatures([
+						{
+							type: "Feature",
+							geometry: {
+								type: "LineString",
+								coordinates: [
+									[20, 0],
+									[30, 0],
+								],
+							},
+							properties: { mode: "linestring" },
+						},
+					])[0].id!;
+					ids = [otherId, id];
+				}
+				draw.updateFeatureGeometry(id, {
+					type: "LineString",
+					coordinates: [
+						[0, 0],
+						[10, 1],
+					],
+				});
+				draw.removeFeatures(ids);
+
+				expect(draw.undo()).toBe(true);
+				expectSelection(true, 1);
+				expect(draw.redo()).toBe(true);
+				expectSelection(false, 1);
+				expect(draw.undo()).toBe(true);
+				expectSelection(true, 1);
+				draw.deselectFeature(id);
+				expectSelection(false, 1);
+			},
+		);
+
+		it("deselects another feature when restoring a selected snapshot", () => {
+			const otherId = draw.addFeatures([
+				{
+					type: "Feature",
+					geometry: {
+						type: "LineString",
+						coordinates: [
+							[20, 0],
+							[30, 0],
+						],
+					},
+					properties: { mode: "linestring" },
+				},
+			])[0].id!;
+			for (const latitude of [1, 2]) {
+				draw.updateFeatureGeometry(id, {
+					type: "LineString",
+					coordinates: [
+						[0, 0],
+						[10, latitude],
+					],
+				});
+			}
+			draw.selectFeature(otherId);
+
+			expect(draw.undo()).toBe(true);
+			expectSelection(true, 1);
+			expect(draw.redo()).toBe(true);
+			expectSelection(true, 2);
+			draw.deselectFeature(id);
+			expectSelection(false, 2);
 		});
 	});
 

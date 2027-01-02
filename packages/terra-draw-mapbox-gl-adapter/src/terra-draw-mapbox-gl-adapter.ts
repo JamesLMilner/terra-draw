@@ -7,7 +7,6 @@ import {
 	TerraDrawStylingFunction,
 	TerraDrawExtend,
 	GeoJSONStoreGeometries,
-	type GeoJSONStoreFeatures,
 } from "terra-draw";
 
 import { Feature, LineString, Point, Polygon } from "geojson";
@@ -21,7 +20,7 @@ import {
 } from "mapbox-gl";
 
 export class TerraDrawMapboxGLAdapter
-	extends TerraDrawExtend.TerraDrawBaseAdapter
+	extends TerraDrawExtend.TerraDrawFrameAdapter
 {
 	constructor(
 		config: {
@@ -49,8 +48,8 @@ export class TerraDrawMapboxGLAdapter
 	private _initialDoubleClickZoom: boolean;
 	private _initialDragPan: boolean;
 	private _initialDragRotate: boolean;
-	private pending?: PendingFrame;
-	private rendered = new RenderState();
+	protected usesFullSources = true;
+	private sources = new TerraDrawExtend.GeoJSONSourceCache();
 	private _map: MapboxMap;
 	private _container: HTMLElement;
 
@@ -229,7 +228,7 @@ export class TerraDrawMapboxGLAdapter
 	private _setGeoJSONLayerData(
 		type: GeoJSONStoreGeometries["type"],
 		features: Iterable<Feature>,
-		diff?: SourceChanges,
+		diff?: TerraDrawExtend.SourceChanges,
 	) {
 		const id = `${this._prefixId}-${type.toLowerCase()}`;
 		const source = this._map.getSource(id) as GeoJSONSource | undefined;
@@ -387,186 +386,115 @@ export class TerraDrawMapboxGLAdapter
 		}
 	}
 
-	// Resolve store IDs at paint time, once per feature even during a drag.
-	public renderFromStore({
-		ids,
-		store,
-		restyle,
-		getStyles,
-	}: {
-		ids: FeatureId[];
-		store: RenderStore;
-		restyle: boolean;
-		getStyles: () => TerraDrawStylingFunction;
-	}) {
-		const frame = this.schedule(getStyles);
-		frame.store = store;
-		frame.restyle ||= restyle;
-		for (const id of ids) frame.edits.set(id, undefined);
-	}
-
-	public render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction) {
-		const frame = this.schedule(() => styling);
-		const { created, updated, deletedIds, unchanged } = changes;
-		frame.restyle ||= !created.length && !updated.length && !deletedIds.length;
-		for (const id of deletedIds) frame.edits.set(id, null);
-		for (const feature of updated) {
-			if (feature.id !== undefined && frame.edits.get(feature.id) !== null) {
-				frame.edits.set(feature.id, feature);
-			}
-		}
-		for (const feature of created) {
-			if (feature.id !== undefined) frame.edits.set(feature.id, feature);
-		}
-		// Partial direct renders can seed features the adapter has never seen.
-		for (const feature of unchanged) {
-			if (feature.id === undefined) continue;
-			frame.seeds ??= new Map();
-			frame.seeds.set(feature.id, feature);
-		}
-	}
-
-	private schedule(getStyles: () => TerraDrawStylingFunction) {
-		if (this.pending) {
-			this.pending.getStyles = getStyles;
-			return this.pending;
-		}
-		const frame = new PendingFrame(getStyles);
-		this.pending = frame;
-		frame.id = requestAnimationFrame(() => {
-			if (this.pending !== frame) return;
-			// Reentrant calls from styling or map callbacks belong to the next frame.
-			this.pending = undefined;
-			this.renderFrame(frame);
-		});
-		return frame;
-	}
-
-	private renderFrame(frame: PendingFrame) {
-		const state = this.rendered;
-		const { edits, store, seeds, restyle } = frame;
-		if (restyle) {
-			state.raw.forEach((feature, id) => {
-				if (!edits.has(id)) edits.set(id, feature);
-			});
-		}
-		seeds?.forEach((feature, id) => {
-			if (!state.raw.has(id) && !edits.has(id)) edits.set(id, feature);
-		});
-		const retry = state.dirty.size > 0;
-		const styling = frame.getStyles();
-		for (const [id, snapshot] of edits) {
-			if (this.rendered !== state) return;
-			let raw = snapshot;
-			if (raw === undefined && store?.has(id)) {
-				if (this.rendered !== state) return;
-				raw = store.copy(id);
-				if (this.rendered !== state) return;
-			}
-			const previous = state.raw.get(id)?.geometry.type;
-			if (!raw) {
-				if (previous) state.remove(id, previous);
-				continue;
-			}
-			const type = raw.geometry.type;
-			const feature = { ...raw, properties: { ...raw.properties } };
-			this.styleFeature(feature, styling);
-			if (previous && previous !== type) state.remove(id, previous);
-			state.raw.set(id, raw);
-			state.sources[type].set(id, feature);
-			state.changesFor(type).add.push(feature);
-		}
-		if (restyle && !state.dirty.size) {
-			for (const type of geometryTypes) state.changesFor(type);
-		}
-		for (const [type, diff] of state.dirty) {
-			if (this.rendered !== state) return;
-			const source = state.sources[type];
-			// A failed write can leave the map partially updated. Retry from the cache.
-			const full = retry || restyle || source.size === diff.add.length;
-			this._setGeoJSONLayerData(type, source.values(), full ? undefined : diff);
-			state.dirty.delete(type);
-		}
-	}
-
-	private styleFeature(
-		feature: GeoJSONStoreFeatures,
+	/**
+	 * Renders GeoJSON features on the map using the provided styling configuration.
+	 * @param changes An object containing arrays of created, updated, and unchanged features to render.
+	 * @param styling An object mapping draw modes to feature styling functions
+	 */
+	protected renderFrame(
+		changes: TerraDrawChanges,
 		styling: TerraDrawStylingFunction,
+		restyle: boolean,
 	) {
-		const { properties } = feature;
-		const mode = properties.mode as string;
-		const styles = styling[mode](feature);
+		const sources = this.sources;
+		sources.update(
+			changes,
+			restyle,
+			(feature) => {
+				const { properties } = feature;
+				const mode = properties.mode as string;
+				const styles = styling[mode](feature);
+				// Set the zIndex property for the feature regardless of geometry type
+				// NOTE: Render ordering is predominately controlled by the layer order.
+				// In this instance we are only controlling the zIndex order in relation to the layer itself. Since we have a
+				// layer for each geometry type, the zIndex is only used to control the order of features within that layer.
+				// Long term we need to consider how to handle zIndex ordering across multiple geometry types.
+				properties.zIndex = styles.zIndex;
 
-		// Set the zIndex property for the feature regardless of geometry type
-		// NOTE: Render ordering is predominately controlled by the layer order.
-		// In this instance we are only controlling the zIndex order in relation to the layer itself. Since we have a
-		// layer for each geometry type, the zIndex is only used to control the order of features within that layer.
-		// Long term we need to consider how to handle zIndex ordering across multiple geometry types.
-		properties.zIndex = styles.zIndex;
+				if (feature.geometry.type === "Point") {
+					properties.pointColor = styles.pointColor;
+					properties.pointOutlineColor = styles.pointOutlineColor;
+					properties.pointOutlineWidth = styles.pointOutlineWidth;
 
-		if (feature.geometry.type === "Point") {
-			const pointOpacity = (styles as { pointOpacity?: number }).pointOpacity;
-			const pointOutlineOpacity = (styles as { pointOutlineOpacity?: number })
-				.pointOutlineOpacity;
+					// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
+					const pointOutlineOpacity = (
+						styles as { pointOutlineOpacity?: number }
+					).pointOutlineOpacity;
+					properties.pointOutlineOpacity =
+						pointOutlineOpacity === undefined ? 1 : pointOutlineOpacity;
 
-			properties.pointColor = styles.pointColor;
-			properties.pointOutlineColor = styles.pointOutlineColor;
-			properties.pointOutlineWidth = styles.pointOutlineWidth;
-			properties.pointOutlineOpacity =
-				pointOutlineOpacity === undefined ? 1 : pointOutlineOpacity;
-			properties.pointWidth = styles.pointWidth;
-			properties.pointOpacity = pointOpacity === undefined ? 1 : pointOpacity;
-			// Backwards compatible read: older Terra Draw versions will not have this field in the interface
-			const markerAnchor = (styles as { markerAnchor?: string }).markerAnchor;
-			properties.markerAnchor = markerAnchor ?? "bottom";
+					properties.pointWidth = styles.pointWidth;
 
-			const { markerUrl, markerWidth, markerHeight } = styles;
-			if (markerUrl && markerWidth && markerHeight) {
-				properties.markerId = this.markers.get(
-					markerUrl,
-					markerWidth,
-					markerHeight,
-				);
-				properties.pointWidth = 0;
-				properties.pointOutlineWidth = 0;
-			}
-		} else if (feature.geometry.type === "LineString") {
-			properties.lineStringDash = this.toGlDashArrayFromPixels(
-				// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
-				(styles as { lineStringDash?: [number, number] }).lineStringDash,
-				styles.lineStringWidth,
-			);
+					// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
+					const pointOpacity = (styles as { pointOpacity?: number })
+						.pointOpacity;
+					properties.pointOpacity =
+						pointOpacity === undefined ? 1 : pointOpacity;
+					// Backwards compatible read: older Terra Draw versions will not have this field in the interface
+					const markerAnchor = (styles as { markerAnchor?: string })
+						.markerAnchor;
+					properties.markerAnchor = markerAnchor ?? "bottom";
 
-			properties.lineStringColor = styles.lineStringColor;
-			properties.lineStringWidth = styles.lineStringWidth;
-			// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
-			const lineStringOpacity = (styles as { lineStringOpacity?: number })
-				.lineStringOpacity;
-			properties.lineStringOpacity =
-				lineStringOpacity === undefined ? 1 : lineStringOpacity;
-		} else if (feature.geometry.type === "Polygon") {
-			const polygonOutlineOpacity = (
-				styles as { polygonOutlineOpacity?: number }
-			).polygonOutlineOpacity;
+					const { markerUrl, markerWidth, markerHeight } = styles;
+					if (markerUrl && markerWidth && markerHeight) {
+						properties.markerId = this.markers.get(
+							markerUrl,
+							markerWidth,
+							markerHeight,
+						);
+						properties.pointWidth = 0;
+						properties.pointOutlineWidth = 0;
+					}
+				} else if (feature.geometry.type === "LineString") {
+					properties.lineStringDash = this.toGlDashArrayFromPixels(
+						// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
+						(styles as { lineStringDash?: [number, number] }).lineStringDash,
+						styles.lineStringWidth,
+					);
 
-			properties.polygonFillColor = styles.polygonFillColor;
-			properties.polygonFillOpacity = styles.polygonFillOpacity;
-			properties.polygonOutlineOpacity =
-				polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
-			properties.polygonOutlineColor = styles.polygonOutlineColor;
-			properties.polygonOutlineWidth = styles.polygonOutlineWidth;
-		}
+					properties.lineStringColor = styles.lineStringColor;
+					properties.lineStringWidth = styles.lineStringWidth;
+
+					// Backwards compatible read: pre Terra Draw v1.24.0 will not have this field in the interface
+					const lineStringOpacity = (styles as { lineStringOpacity?: number })
+						.lineStringOpacity;
+					properties.lineStringOpacity =
+						lineStringOpacity === undefined ? 1 : lineStringOpacity;
+				} else if (feature.geometry.type === "Polygon") {
+					const polygonOutlineOpacity = (
+						styles as { polygonOutlineOpacity?: number }
+					).polygonOutlineOpacity;
+
+					properties.polygonFillColor = styles.polygonFillColor;
+					properties.polygonFillOpacity = styles.polygonFillOpacity;
+					properties.polygonOutlineOpacity =
+						polygonOutlineOpacity === undefined ? 1 : polygonOutlineOpacity;
+					properties.polygonOutlineColor = styles.polygonOutlineColor;
+					properties.polygonOutlineWidth = styles.polygonOutlineWidth;
+				}
+			},
+			(type, features, diff) => {
+				// Styling or a source write can clear the adapter mid-frame.
+				if (sources === this.sources) {
+					this._setGeoJSONLayerData(type, features, diff);
+				}
+			},
+		);
 	}
 
+	/**
+	 * Clears the map and store of all rendered data layers
+	 * @returns void
+	 * */
 	public clear() {
 		try {
-			this._currentModeCallbacks?.onClear();
+			super.clear();
 		} finally {
-			if (this.pending) cancelAnimationFrame(this.pending.id);
-			this.pending = undefined;
-			this.rendered = new RenderState();
+			this.sources = new TerraDrawExtend.GeoJSONSourceCache();
 			if (this._currentModeCallbacks) {
-				for (const type of geometryTypes) this._setGeoJSONLayerData(type, []);
+				this._setGeoJSONLayerData("Point", []);
+				this._setGeoJSONLayerData("LineString", []);
+				this._setGeoJSONLayerData("Polygon", []);
 			}
 		}
 	}
@@ -619,58 +547,13 @@ export class TerraDrawMapboxGLAdapter
 			this._map.moveLayer(`${pointId}-marker`, this._renderBeforeLayerId);
 			this._map.moveLayer(pointId, `${pointId}-marker`);
 			this._map.moveLayer(lineStringId, pointId);
-			this._map.moveLayer(polygonStringId + "-outline", lineStringId);
+			this._map.moveLayer(`${polygonStringId}-outline`, lineStringId);
 			this._map.moveLayer(polygonStringId, `${polygonStringId}-outline`);
 		}
 
 		if (this._currentModeCallbacks?.onReady) {
 			this._currentModeCallbacks.onReady();
 		}
-	}
-}
-
-type FeatureId = TerraDrawExtend.FeatureId;
-type RenderStore = Pick<
-	TerraDrawExtend.GeoJSONStore<undefined>,
-	"has" | "copy"
->;
-type GeometryType = GeoJSONStoreGeometries["type"];
-const geometryTypes: GeometryType[] = ["Point", "LineString", "Polygon"];
-type SourceChanges = { add: GeoJSONStoreFeatures[]; remove: FeatureId[] };
-
-class PendingFrame {
-	id!: number;
-	restyle = false;
-	store?: RenderStore;
-	// undefined means read from the store, null means an explicit deletion.
-	edits = new Map<FeatureId, GeoJSONStoreFeatures | null | undefined>();
-	seeds?: Map<FeatureId, GeoJSONStoreFeatures>;
-	constructor(public getStyles: () => TerraDrawStylingFunction) {}
-}
-
-class RenderState {
-	// Keep the original properties for restyles and styled copies for full writes.
-	raw = new Map<FeatureId, GeoJSONStoreFeatures>();
-	sources = {
-		Point: new Map<FeatureId, GeoJSONStoreFeatures>(),
-		LineString: new Map<FeatureId, GeoJSONStoreFeatures>(),
-		Polygon: new Map<FeatureId, GeoJSONStoreFeatures>(),
-	};
-	dirty = new Map<GeometryType, SourceChanges>();
-
-	remove(id: FeatureId, type: GeometryType) {
-		this.raw.delete(id);
-		this.sources[type].delete(id);
-		this.changesFor(type).remove.push(id);
-	}
-
-	changesFor(type: GeometryType) {
-		let diff = this.dirty.get(type);
-		if (!diff) {
-			diff = { add: [], remove: [] };
-			this.dirty.set(type, diff);
-		}
-		return diff;
 	}
 }
 

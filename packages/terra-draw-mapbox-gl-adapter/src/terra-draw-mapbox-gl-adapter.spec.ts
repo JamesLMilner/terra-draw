@@ -517,6 +517,87 @@ describe("TerraDrawMapboxGLAdapter", () => {
 			]);
 		});
 
+		it("discards pending and cached features across unregister and register", () => {
+			const request = jest
+				.spyOn(window, "requestAnimationFrame")
+				.mockReturnValue(0);
+			const map = createMapboxGLMap();
+			const setData = jest.fn();
+			(map.getSource as jest.Mock).mockReturnValue({ setData });
+			const adapter = new TerraDrawMapboxGLAdapter({
+				map: map as mapboxgl.Map,
+			});
+			const render = (id: number) =>
+				adapter.render(
+					{
+						created: [
+							{
+								id,
+								type: "Feature",
+								properties: { mode: "point" },
+								geometry: { type: "Point", coordinates: [id, 0] },
+							},
+						],
+						updated: [],
+						unchanged: [],
+						deletedIds: [],
+					},
+					{ point: TerraDrawExtend.getDefaultStyling },
+				);
+
+			adapter.register(MockCallbacks());
+			render(1);
+			request.mock.calls[0][0](0);
+			render(2);
+			adapter.unregister();
+			adapter.register(MockCallbacks());
+			setData.mockClear();
+			render(3);
+			request.mock.calls[1][0](16);
+			expect(setData).not.toHaveBeenCalled();
+			request.mock.calls[2][0](32);
+			expect(setData.mock.calls[0][0].features).toMatchObject([{ id: 3 }]);
+		});
+
+		it("does not republish a frame cleared during styling", () => {
+			const request = jest
+				.spyOn(window, "requestAnimationFrame")
+				.mockReturnValue(0);
+			const map = createMapboxGLMap();
+			const setData = jest.fn();
+			(map.getSource as jest.Mock).mockReturnValue({ setData });
+			const adapter = new TerraDrawMapboxGLAdapter({
+				map: map as mapboxgl.Map,
+			});
+			adapter.register(MockCallbacks());
+			adapter.render(
+				{
+					created: [
+						{
+							id: 1,
+							type: "Feature",
+							properties: { mode: "point" },
+							geometry: { type: "Point", coordinates: [1, 0] },
+						},
+					],
+					updated: [],
+					unchanged: [],
+					deletedIds: [],
+				},
+				{
+					point: () => {
+						adapter.clear();
+						return TerraDrawExtend.getDefaultStyling();
+					},
+				},
+			);
+			request.mock.calls[0][0](0);
+			expect(setData).toHaveBeenCalledTimes(3);
+			for (const [collection] of setData.mock.calls) {
+				expect(collection.features).toEqual([]);
+			}
+		});
+
 		it("creates layers and sources with no data passed", () => {
 			jest.spyOn(window, "requestAnimationFrame");
 

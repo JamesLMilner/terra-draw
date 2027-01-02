@@ -123,6 +123,34 @@ describe("Terra Draw", () => {
 	});
 
 	describe("addFeatures", () => {
+		it("rejects features with properties that are not valid JSON", () => {
+			const draw = new TerraDraw({
+				adapter,
+				modes: [new TerraDrawPointMode()],
+			});
+
+			draw.start();
+
+			const result = draw.addFeatures(
+				[{ bar: undefined }, new Date(), BigInt(1), undefined].map((foo) => ({
+					type: "Feature",
+					geometry: { type: "Point", coordinates: [0, 0] },
+					properties: { mode: "point", foo: foo as unknown as string },
+				})),
+			);
+
+			expect(result.map(({ valid }) => valid)).toEqual([
+				false,
+				false,
+				false,
+				true,
+			]);
+			expect(result[0].reason).toBe(
+				"Invalid JSON value provided for property foo",
+			);
+			expect(draw.getSnapshot()).toHaveLength(1);
+		});
+
 		it("respects the default id strategy", () => {
 			const draw = new TerraDraw({
 				adapter,

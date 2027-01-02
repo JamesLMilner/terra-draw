@@ -3165,10 +3165,10 @@ describe("Terra Draw", () => {
 						transformType === "rotate"
 							? [
 									[
-										[26.053, 33.629],
-										[24.84, 34.458],
-										[26.053, 35.278],
-										[26.053, 33.629],
+										[26.404, 33.505],
+										[25.191, 34.335],
+										[26.404, 35.156],
+										[26.404, 33.505],
 									],
 								]
 							: [
@@ -3260,10 +3260,10 @@ describe("Terra Draw", () => {
 						transformType === "rotate"
 							? [
 									[
-										[26.053, 33.629],
-										[24.84, 34.458],
-										[26.053, 35.278],
-										[26.053, 33.629],
+										[26.404, 33.505],
+										[25.191, 34.335],
+										[26.404, 35.156],
+										[26.404, 33.505],
 									],
 								]
 							: [
@@ -3282,13 +3282,13 @@ describe("Terra Draw", () => {
 					);
 					expect(coordinatePoints).toHaveLength(3);
 					expect(coordinatePoints[0].geometry.coordinates).toEqual(
-						transformType === "rotate" ? [26.053, 33.629] : [25, 34],
+						transformType === "rotate" ? [26.404, 33.505] : [25, 34],
 					);
 					expect(coordinatePoints[1].geometry.coordinates).toEqual(
-						transformType === "rotate" ? [24.84, 34.458] : [27.0, 35.988],
+						transformType === "rotate" ? [25.191, 34.335] : [27.0, 35.988],
 					);
 					expect(coordinatePoints[2].geometry.coordinates).toEqual(
-						transformType === "rotate" ? [26.053, 35.278] : [29, 34],
+						transformType === "rotate" ? [26.404, 35.156] : [29, 34],
 					);
 				});
 
